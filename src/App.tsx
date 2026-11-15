@@ -1,51 +1,59 @@
-import { useState } from "react";
-import { Sidebar } from "./components/layout/Sidebar";
+import { useEffect } from "react";
 import { SettingsProvider } from "./lib/settings";
-import { FileStoreProvider } from "./lib/fileStore";
-import { ThemeProvider } from "./lib/theme";
-import { UploadPage } from "./pages/UploadPage";
-import { DeepfakePage } from "./pages/DeepfakePage";
+import { AuthProvider, useAuth } from "./lib/auth";
+import { RouterProvider, useRouter } from "./lib/router";
+import { ToastProvider } from "./components/bru/ui";
+import { AppShell } from "./components/shell/AppShell";
+import { NAV } from "./components/shell/nav";
 import { LegalRagPage } from "./pages/LegalRagPage";
 import { VideoRagPage } from "./pages/VideoRagPage";
-import { SettingsModal } from "./pages/SettingsPage";
-import type { TabId } from "./types";
+import { LoginPage } from "./pages/LoginPage";
+import { BoardPage } from "./features/board/BoardPage";
+import { FilingPage } from "./features/filing/FilingPage";
+import { DocumentsPage } from "./features/documents/DocumentsPage";
+import { SchedulingPage } from "./features/scheduling/SchedulingPage";
+
+const starts = (p: string, base: string) => p === base || p.startsWith(base + "/");
+
+function Routes() {
+  const { path, navigate } = useRouter();
+  const { user } = useAuth();
+  const allowed = (to: string) => !user || NAV.find((n) => n.to === to)?.show(user) !== false;
+  useEffect(() => { if (path === "/" || path === "/index.html") navigate("/cases", { replace: true }); }, [path, navigate]);
+
+  let page: JSX.Element | null = null;
+  if (starts(path, "/cases")) page = <BoardPage />;
+  else if (path === "/filing") page = allowed("/filing") ? <FilingPage /> : null;
+  else if (starts(path, "/documents")) page = allowed("/documents") ? <DocumentsPage /> : null;
+  else if (path === "/schedule") page = allowed("/schedule") ? <SchedulingPage /> : null;
+  else if (path === "/law") page = <LegalRagPage />;
+  else if (path === "/video") page = <VideoRagPage />;
+  if (page) return starts(path, "/law") || starts(path, "/video") ? <div className="h-full">{page}</div> : page;
+  return (
+    <div className="bru p-8"><p className="text-2xl font-bold">Page not available</p>
+      <button className="mt-3 rounded-full border border-ink bg-ink px-4 py-1.5 text-olive-soft" onClick={() => navigate("/cases")}>Back to cases</button></div>
+  );
+}
+
+function AuthenticatedApp() {
+  const { user, restoring } = useAuth();
+  if (restoring) return <div className="min-h-screen bg-canvas" />;
+  if (!user) return <LoginPage />;
+  return (
+    <RouterProvider>
+      <ToastProvider>
+        <AppShell><Routes /></AppShell>
+      </ToastProvider>
+    </RouterProvider>
+  );
+}
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>("upload");
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
   return (
-    <ThemeProvider>
-      <SettingsProvider>
-        <FileStoreProvider>
-          <div className="flex h-screen w-screen overflow-hidden bg-neutral-50 dark:bg-neutral-950">
-            <Sidebar
-              active={tab}
-              onChange={setTab}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
-            <main className="min-h-0 min-w-0 flex-1">
-              {(tab === "upload" || tab === "deepfake") && (
-                <div className="h-full overflow-y-auto">
-                  {tab === "upload" && <UploadPage onNavigate={setTab} />}
-                  {tab === "deepfake" && <DeepfakePage />}
-                </div>
-              )}
-              {tab === "legalrag" && (
-                <div className="h-full">
-                  <LegalRagPage />
-                </div>
-              )}
-              {tab === "videorag" && (
-                <div className="h-full">
-                  <VideoRagPage />
-                </div>
-              )}
-            </main>
-          </div>
-          {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-        </FileStoreProvider>
-      </SettingsProvider>
-    </ThemeProvider>
+    <SettingsProvider>
+      <AuthProvider>
+        <AuthenticatedApp />
+      </AuthProvider>
+    </SettingsProvider>
   );
 }

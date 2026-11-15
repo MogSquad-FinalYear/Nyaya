@@ -1,11 +1,12 @@
 {
-  "name": "veritas",
+  "name": "nyaya",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "vitest run",
     "preview": "vite preview",
     "lint": "tsc --noEmit"
   },
@@ -22,6 +23,7 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
     "vite": "^6.0.7"
   }
 }

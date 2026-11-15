@@ -9,15 +9,19 @@ body,
 }
 
 body {
-  @apply bg-neutral-50 text-neutral-900 antialiased;
+  @apply bg-canvas text-neutral-900 antialiased;
   font-feature-settings: "cv11", "ss01";
 }
+/* Court / shell surfaces: Space Grotesk, brutalist. Evidence tool pages keep their own look. */
+.bru { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; color: #1c1c16; }
+.bru :focus-visible { outline: 2px solid #1c1c16; outline-offset: 2px; }
+.label-sm { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 
 [data-mode="dark"] {
   color-scheme: dark;
 }
 [data-mode="dark"] body {
-  @apply bg-neutral-950 text-neutral-100;
+  @apply text-neutral-100;
 }
 
 ::-webkit-scrollbar {

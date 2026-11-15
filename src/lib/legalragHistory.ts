@@ -14,7 +14,7 @@ export interface Conversation {
   updatedAt: number;
 }
 
-const STORAGE_KEY = "veritas.legalrag.conversations.v1";
+const STORAGE_KEY = "nyaya.legalrag.conversations.v1";
 const MAX_CONVERSATIONS = 50;
 const TITLE_MAX_LEN = 56;
 

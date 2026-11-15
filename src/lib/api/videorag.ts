@@ -1,4 +1,4 @@
-import { jsonInit, request } from "../http";
+import { getCurrentAccessToken, jsonInit, request } from "../http";
 
 export interface ExecuteResponse {
   task_id: string;
@@ -161,6 +161,9 @@ export function uploadVideo(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${base}/execute`);
+    xhr.withCredentials = true;
+    const token = getCurrentAccessToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     };

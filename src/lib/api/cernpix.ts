@@ -36,6 +36,11 @@ export async function detectImages(
   return data.results ?? [];
 }
 
+export async function fetchDetections(base: string, folder: string): Promise<DetectionResult[]> {
+  const data = await request<{ detections: DetectionResult[] }>(base, `/api/detections?folder=${encodeURIComponent(folder)}`);
+  return data.detections ?? [];
+}
+
 export async function fetchDetectionHistory(
   base: string,
 ): Promise<DetectionResult[]> {

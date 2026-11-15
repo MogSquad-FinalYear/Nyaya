@@ -1,81 +1,40 @@
-/* ============================================================
-   Per-tool palettes, scoped to a wrapper class so each tool page
-   keeps its look without bleeding into the rest of Veritas.
-   Light/dark is app-wide: src/lib/theme.tsx stamps `data-mode`
-   on <html>, and each palette's dark block keys off it.
-   ============================================================ */
-
-/* ---------- Legal RAG + VideoRAG — neutral + blue ----------
-   Same look as Deepfake Detection and the Upload page: Tailwind's
-   neutral scale with a blue accent. Light values mirror the Upload
-   page (neutral-50 ground, white cards, neutral-200 borders), dark
-   ones its neutral-950 / 900 / 800. Tokens keep the `--lr-` prefix
-   from Legal RAG, where they originated. */
+/* Chat pages (Legal assistant, Video evidence) share the Veritas olive/ink theme.
+   Token names keep the `--lr-` prefix the components already use. */
 .theme-legalrag,
 .theme-videorag {
-  --lr-bg: #fafafa;
-  --lr-bg-elevated: #ffffff;
-  --lr-bg-subtle: #f5f5f5;
-  --lr-bg-overlay: #ffffff;
-  --lr-border: #e5e5e5;
-  --lr-border-strong: #d4d4d4;
-  --lr-text: #171717;
-  --lr-text-muted: #737373;
-  --lr-text-faint: #a3a3a3;
+  --lr-bg: #e8faa0;
+  --lr-bg-elevated: #fbfaf1;
+  --lr-bg-subtle: #dfe3bd;
+  --lr-bg-overlay: #fbfaf1;
+  --lr-border: #1c1c16;
+  --lr-border-strong: #1c1c16;
+  --lr-text: #1c1c16;
+  --lr-text-muted: #46483a;
+  --lr-text-faint: #6b6e5c;
 
-  --lr-brand: #171717;
-  --lr-brand-strong: #262626;
-  --lr-brand-soft: #f5f5f5;
-  --lr-brand-contrast: #ffffff;
+  --lr-brand: #1c1c16;
+  --lr-brand-strong: #000000;
+  --lr-brand-soft: #d9eb92;
+  --lr-brand-contrast: #d9eb92;
 
-  --lr-accent: #2563eb;
-  --lr-accent-soft: #eff6ff;
+  --lr-accent: #536219;
+  --lr-accent-soft: #d9eb92;
 
-  --lr-success: #047857;
-  --lr-success-soft: #ecfdf5;
-  --lr-warning: #b45309;
-  --lr-warning-soft: #fffbeb;
-  --lr-danger: #be123c;
-  --lr-danger-soft: #fff1f2;
-  --lr-info: #1d4ed8;
-  --lr-info-soft: #eff6ff;
+  --lr-success: #2d8654;
+  --lr-success-soft: #eaf5ec;
+  --lr-warning: #6b5410;
+  --lr-warning-soft: #fefbe6;
+  --lr-danger: #c4301f;
+  --lr-danger-soft: #fbeae7;
+  --lr-info: #354a52;
+  --lr-info-soft: #cfe6f0;
 
-  /* Tailwind 3 silently drops opacity modifiers on var() colors
-     (`border-[var(--lr-danger)]/20` generates nothing), so the
-     translucent lines are derived here instead. */
-  --lr-accent-line: color-mix(in srgb, var(--lr-accent) 45%, transparent);
-  --lr-danger-line: color-mix(in srgb, var(--lr-danger) 30%, transparent);
+  --lr-accent-line: #536219;
+  --lr-danger-line: #c4301f;
 
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   background: var(--lr-bg);
   color: var(--lr-text);
-}
-[data-mode="dark"] :is(.theme-legalrag, .theme-videorag) {
-  --lr-bg: #0a0a0a;
-  --lr-bg-elevated: #171717;
-  --lr-bg-subtle: #262626;
-  --lr-bg-overlay: #171717;
-  --lr-border: #262626;
-  --lr-border-strong: #404040;
-  --lr-text: #f5f5f5;
-  --lr-text-muted: #a3a3a3;
-  --lr-text-faint: #737373;
-
-  --lr-brand: #fafafa;
-  --lr-brand-strong: #e5e5e5;
-  --lr-brand-soft: #262626;
-  --lr-brand-contrast: #0a0a0a;
-
-  --lr-accent: #60a5fa;
-  --lr-accent-soft: rgba(59, 130, 246, 0.12);
-
-  --lr-success: #34d399;
-  --lr-success-soft: rgba(16, 185, 129, 0.12);
-  --lr-warning: #fbbf24;
-  --lr-warning-soft: rgba(245, 158, 11, 0.12);
-  --lr-danger: #fb7185;
-  --lr-danger-soft: rgba(244, 63, 94, 0.12);
-  --lr-info: #93c5fd;
-  --lr-info-soft: rgba(59, 130, 246, 0.12);
 }
 @keyframes lr-pulse-dot {
   0%, 100% { opacity: 1; }
