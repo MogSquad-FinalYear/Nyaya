@@ -7,7 +7,6 @@ import { useAuth } from "../../lib/auth";
 import type { CaseDetail, CaseRow } from "../../lib/court/types";
 import { ApiErrorView, Btn, Chip, Drawer, EmptyBlock, KV, Panel, PanelHead, SelectInput, Segmented, Skeleton, Tag, TextInput, type Tone } from "../../components/bru/ui";
 import { fmtDate, fmtDateTime, fmtTime, humanize, todayISO } from "../../lib/courtFormat";
-import { can } from "../../lib/court/permissions";
 
 type View = "board" | "analytics" | "cause";
 type ColId = "filed" | "listed" | "today" | "closed";
@@ -31,7 +30,7 @@ function columnOf(c: CaseDetail | undefined, today: string): ColId {
 export function BoardPage() {
   const api = useCourtApi();
   const { user } = useAuth();
-  const staff = !!user?.roles.some((r) => ["judge", "registrar", "clerk"].includes(r));
+  const staff = !!user?.permissions.includes("scheduling:write");
   const canFile = !!user?.permissions.includes("filing:submit");
   const { path, search, navigate } = useRouter();
   const today = todayISO();
@@ -223,7 +222,7 @@ function CauseListView({ day, setDay, judge }: { day: string; setDay: (d: string
 }
 
 function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const api = useCourtApi(); const { user } = useAuth(); const role = (user?.roles[0] ?? "public") as import("../../lib/court/types").Role;
+  const api = useCourtApi(); const { hasPermission } = useAuth();
   const c = useAsync((s) => api.getCase(id, s), [api, id]);
   return (
     <Drawer title={c.data ? `${c.data.case_number} — case detail` : "Case detail"} onClose={onClose}>
@@ -242,7 +241,7 @@ function CaseDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             {c.data.hearings.length === 0 ? <EmptyBlock title="No hearings" /> : <ul className="space-y-1.5">{c.data.hearings.map((h) => (
               <li key={h.id} className="border border-ink bg-card p-2 text-sm"><Tag tone={h.status === "adjourned" ? "warn" : "ok"}>{humanize(h.status)}</Tag> {fmtDateTime(h.starts_at)} – {fmtTime(h.ends_at)}<p className="text-xs text-ink-soft">{h.judge_name} · {h.courtroom_name}{h.purpose ? ` · ${h.purpose}` : ""}</p></li>))}</ul>}</section>
           <div className="flex flex-wrap gap-2">
-            {can.schedule(role) && <Link to={`/schedule?case=${encodeURIComponent(c.data.id)}`} className="inline-flex items-center gap-1.5 rounded-full border border-ink bg-ink px-3.5 py-1.5 text-[13px] font-semibold text-olive-soft"><CalendarClock className="h-4 w-4" />Schedule hearing</Link>}
+            {hasPermission("scheduling:write") && <Link to={`/schedule?case=${encodeURIComponent(c.data.id)}`} className="inline-flex items-center gap-1.5 rounded-full border border-ink bg-ink px-3.5 py-1.5 text-[13px] font-semibold text-olive-soft"><CalendarClock className="h-4 w-4" />Schedule hearing</Link>}
             <Link to={`/documents?case=${encodeURIComponent(c.data.case_number)}`} className="inline-flex items-center gap-1.5 rounded-full border border-ink bg-card px-3.5 py-1.5 text-[13px] font-semibold"><FolderOpen className="h-4 w-4" />Documents</Link>
           </div>
         </div>

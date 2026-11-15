@@ -26,11 +26,9 @@ interface AuthContextValue {
   loading: boolean;
   restoring: boolean;
   login: (userId: string, password: string) => Promise<void>;
-  register: (userId: string, displayName: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<string>;
   hasPermission: (permission: string) => boolean;
-  hasRole: (role: string) => boolean;
 }
 
 let restorePromise: Promise<void> | null = null;
@@ -50,15 +48,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       { method: "POST", credentials: "include" },
       { skipAuth: true },
     );
+    const me = await request<MeResponse>(
+      settings.court,
+      "/api/auth/me",
+      {
+        headers: { Authorization: `Bearer ${response.access_token}` },
+        credentials: "include",
+      },
+      { skipRefresh: true },
+    );
     setAccessToken(response.access_token);
-    setUser(response.user);
+    setUser("user" in me ? me.user : me);
     return response.access_token;
   }, [settings.court]);
 
   // Restore the session from the HttpOnly refresh cookie after a page reload (once, even under StrictMode:
   // refresh tokens rotate, so a duplicate concurrent call would look like token reuse).
   useEffect(() => {
-    restorePromise ??= refresh().then(() => undefined, () => undefined);
+    restorePromise ??= refresh().then(
+      () => undefined,
+      () => {
+        setAccessToken(null);
+        setUser(null);
+      },
+    );
     restorePromise.finally(() => setRestoring(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -82,31 +95,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         jsonInit({ user_id: userId, password }, { credentials: "include" }),
         { skipAuth: true },
       );
-      setAccessToken(response.access_token);
       const me = await request<MeResponse>(settings.court, "/api/auth/me", {
         headers: { Authorization: `Bearer ${response.access_token}` },
         credentials: "include",
-      });
+      }, { skipAuth: true, skipRefresh: true });
+      setAccessToken(response.access_token);
       setUser("user" in me ? me.user : me);
     } finally {
       setLoading(false);
     }
   }, [settings.court]);
-
-  const register = useCallback(async (userId: string, displayName: string, password: string) => {
-    setLoading(true);
-    try {
-      await request(
-        settings.court,
-        "/api/auth/register",
-        jsonInit({ user_id: userId, display_name: displayName, password }, { credentials: "include" }),
-        { skipAuth: true },
-      );
-      await login(userId, password);
-    } finally {
-      setLoading(false);
-    }
-  }, [login, settings.court]);
 
   useEffect(() => configureAuth({
     getAccessToken: () => accessToken,
@@ -123,12 +121,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     restoring,
     login,
-    register,
     logout,
     refresh,
     hasPermission: (permission) => !!user?.permissions.includes(permission),
-    hasRole: (role) => !!user?.roles.includes(role),
-  }), [accessToken, user, loading, restoring, login, register, logout, refresh]);
+  }), [accessToken, user, loading, restoring, login, logout, refresh]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

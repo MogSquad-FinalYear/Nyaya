@@ -2,7 +2,6 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { Btn, Field, TextInput } from "../components/bru/ui";
-import { RegisterPage } from "./RegisterPage";
 
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,11 +31,9 @@ export function PasswordField({ label, value, onChange, autoComplete }: { label:
 
 export function LoginPage() {
   const { login, loading } = useAuth();
-  const [registering, setRegistering] = useState(false);
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  if (registering) return <RegisterPage onBack={() => setRegistering(false)} />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setError("");
@@ -49,7 +46,6 @@ export function LoginPage() {
         <Field label="User ID">{(id) => <TextInput id={id} required autoComplete="username" value={userId} onChange={(e) => setUserId(e.target.value)} />}</Field>
         <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" />
         <Btn type="submit" variant="primary" busy={loading} className="w-full">Sign in</Btn>
-        <Btn type="button" className="w-full" onClick={() => setRegistering(true)}>Create account</Btn>
       </form>
     </AuthLayout>
   );

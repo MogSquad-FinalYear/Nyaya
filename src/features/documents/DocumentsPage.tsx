@@ -90,7 +90,7 @@ export function DocumentsPage() {
             </ul>
           </div>
         </Panel>
-        {selected ? <DocDetail key={selected + principal.role + principal.jurisdiction} id={selected} /> : <EmptyBlock title="Select a document" text="Versions, attestations, extracted text and integrity checks appear here." />}
+        {selected ? <DocDetail key={selected + principal.jurisdiction} id={selected} /> : <EmptyBlock title="Select a document" text="Versions, attestations, extracted text and integrity checks appear here." />}
       </div>
       {upload && <UploadDialog onClose={() => setUpload(false)} onDone={(id) => { setUpload(false); list.reload(); navigate(`/documents/${id}`); }} />}
     </div>

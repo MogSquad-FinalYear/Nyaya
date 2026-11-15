@@ -36,11 +36,15 @@ async function parseError(res: Response): Promise<{ message: string; detail?: un
   try {
     const body = await res.json();
     const d = body?.detail ?? body?.error;
+    if (res.status === 403) return { message: "Access denied.", detail: d };
+    if (res.status === 429) return { message: "Too many requests. Please try again later.", detail: d };
     if (typeof d === "string") return { message: d, detail: d };
     if (d && typeof d === "object" && typeof d.message === "string")
       return { message: d.message, detail: d };
     return { message: JSON.stringify(d ?? body), detail: d };
   } catch {
+    if (res.status === 403) return { message: "Access denied." };
+    if (res.status === 429) return { message: "Too many requests. Please try again later." };
     return { message: res.statusText || `HTTP ${res.status}` };
   }
 }
@@ -56,8 +60,8 @@ export async function request<T>(
   if (!options.skipAuth && token) headers.set("Authorization", `Bearer ${token}`);
 
   const requestInit: RequestInit = {
-    credentials: init?.credentials ?? "same-origin",
     ...init,
+    credentials: "include",
     headers,
   };
 
@@ -75,7 +79,7 @@ export async function request<T>(
     try {
       refreshPromise ??= authController.refresh().finally(() => { refreshPromise = null; });
       await refreshPromise;
-      return request(base, path, init, { ...options, skipRefresh: true });
+      return request(base, path, { ...init, credentials: "include" }, { ...options, skipRefresh: true });
     } catch (refreshError) {
       authController.onAuthFailure();
       throw refreshError;
@@ -96,7 +100,7 @@ export async function requestBlob(base: string, path: string, init?: RequestInit
   if (!options.skipAuth && token) headers.set("Authorization", `Bearer ${token}`);
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, { credentials: init?.credentials ?? "same-origin", ...init, headers });
+    res = await fetch(`${base}${path}`, { ...init, credentials: "include", headers });
   } catch (e) {
     if ((e as Error)?.name === "AbortError") throw e;
     throw new ApiError(`Can't reach ${base}.`, 0);
@@ -105,7 +109,7 @@ export async function requestBlob(base: string, path: string, init?: RequestInit
     try {
       refreshPromise ??= authController.refresh().finally(() => { refreshPromise = null; });
       await refreshPromise;
-      return requestBlob(base, path, init, { ...options, skipRefresh: true });
+      return requestBlob(base, path, { ...init, credentials: "include" }, { ...options, skipRefresh: true });
     } catch (refreshError) {
       authController.onAuthFailure();
       throw refreshError;
