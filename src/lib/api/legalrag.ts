@@ -1,4 +1,5 @@
-import { jsonInit, request } from "../http";
+import { jsonInit, request, requestBlob } from "../http";
+import type { Conversation } from "../legalragHistory";
 
 export type HealthStatus = "loading" | "ready" | "error";
 
@@ -30,6 +31,7 @@ export interface QueryResponse {
 }
 
 export interface CaseDocument {
+  id: string;
   filename: string;
   doc_type: string;
   confidence: number;
@@ -85,4 +87,29 @@ export function listCases(base: string): Promise<CaseInfo[]> {
 
 export function getCase(base: string, caseId: string): Promise<CaseInfo> {
   return request(base, `/api/cases/${encodeURIComponent(caseId)}`);
+}
+
+export function createCase(base: string, caseId: string): Promise<CaseInfo> {
+  return request(base, "/api/cases", jsonInit({ case_id: caseId }));
+}
+
+/** The stored original of a case document, for in-app preview. */
+export function fetchDocumentFile(base: string, caseId: string, docId: string): Promise<Blob> {
+  return requestBlob(
+    base,
+    `/api/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(docId)}/file`,
+  );
+}
+
+export function listConversations(base: string): Promise<Conversation[]> {
+  return request(base, "/api/conversations");
+}
+
+export function saveConversation(base: string, conv: Conversation): Promise<unknown> {
+  const { id, ...body } = conv;
+  return request(base, `/api/conversations/${encodeURIComponent(id)}`, jsonInit(body, { method: "PUT" }));
+}
+
+export function deleteConversation(base: string, id: string): Promise<void> {
+  return request(base, `/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

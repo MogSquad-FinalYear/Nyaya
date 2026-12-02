@@ -6,7 +6,7 @@ import {
   type Conversation,
   deriveTitle,
   loadConversations,
-  saveConversations,
+  clearLocalConversations,
   uid,
   upsertConversation,
 } from "../lib/legalragHistory";
@@ -24,13 +24,30 @@ export function LegalRagPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  // Chats live on the backend. Any chats left in this browser's localStorage
+  // from before are uploaded once, then cleared.
   useEffect(() => {
-    setConversations(loadConversations());
-    setHistoryLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (historyLoaded) saveConversations(conversations);
-  }, [conversations, historyLoaded]);
+    let cancelled = false;
+    (async () => {
+      try {
+        let server = await api.listConversations(base);
+        const legacy = loadConversations().filter((l) => !server.some((s) => s.id === l.id));
+        if (legacy.length) {
+          await Promise.all(legacy.map((c) => api.saveConversation(base, c)));
+          server = [...server, ...legacy];
+        }
+        clearLocalConversations();
+        if (!cancelled) setConversations(server);
+      } catch {
+        /* backend not reachable yet — HealthPill reflects this */
+      } finally {
+        if (!cancelled) setHistoryLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
 
   const [cases, setCases] = useState<api.CaseInfo[]>([]);
   const [localCaseIds, setLocalCaseIds] = useState<string[]>([]);
@@ -93,6 +110,9 @@ export function LegalRagPage() {
 
   function handleDeleteConversation(id: string) {
     setConversations((prev) => prev.filter((c) => c.id !== id));
+    api.deleteConversation(base, id).catch((e) =>
+      pushToast({ tone: "error", title: "Couldn't delete chat", description: String(e?.message ?? e) }),
+    );
     if (id === activeConversationId) handleNewChat();
   }
 
@@ -107,6 +127,9 @@ export function LegalRagPage() {
       updatedAt: Date.now(),
     };
     setConversations((prev) => upsertConversation(prev, conv));
+    api.saveConversation(base, conv).catch(() => {
+      /* retried on the next message */
+    });
     setActiveConversationId(conv.id);
   }
 
@@ -156,7 +179,10 @@ export function LegalRagPage() {
           activeCaseId={activeCaseId}
           onSelectCase={setActiveCaseId}
           onCreateCase={(id) => {
-            setLocalCaseIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+            api
+              .createCase(base, id)
+              .then(() => refreshCases())
+              .catch(() => setLocalCaseIds((prev) => (prev.includes(id) ? prev : [...prev, id])));
             setActiveCaseId(id);
           }}
           activeCase={activeCase}

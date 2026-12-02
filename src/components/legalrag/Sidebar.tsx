@@ -6,11 +6,12 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import type { CaseInfo } from "../../lib/api/legalrag";
+import type { CaseDocument, CaseInfo } from "../../lib/api/legalrag";
 import type { Conversation } from "../../lib/legalragHistory";
 import { groupByRecency } from "../../lib/legalragHistory";
 import { initials } from "./ui";
 import { UploadDropzone } from "./UploadDropzone";
+import { DocumentPreview } from "./DocumentPreview";
 
 const CASE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -45,6 +46,7 @@ export function LegalRagSidebar({
 }) {
   const [newCaseId, setNewCaseId] = useState("");
   const [caseError, setCaseError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CaseDocument | null>(null);
   const grouped = groupByRecency(conversations);
 
   function submitCase() {
@@ -197,15 +199,17 @@ export function LegalRagSidebar({
           <div className="space-y-1.5">
             {activeCase?.documents.length ? (
               activeCase.documents.map((d, i) => (
-                <div
-                  key={`${d.filename}-${i}`}
-                  className="rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2.5 py-1.5"
+                <button
+                  key={`${d.id}-${i}`}
+                  onClick={() => setPreview(d)}
+                  title="Click to preview"
+                  className="block w-full rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2.5 py-1.5 text-left hover:border-[var(--lr-accent)] hover:bg-[var(--lr-bg-subtle)]"
                 >
                   <p className="truncate text-xs font-medium text-[var(--lr-text)]">{d.filename}</p>
                   <p className="text-[10.5px] text-[var(--lr-text-faint)]">
                     {d.doc_type} · {d.chunks_indexed} chunks
                   </p>
-                </div>
+                </button>
               ))
             ) : (
               <p className="text-xs text-[var(--lr-text-faint)]">No documents yet.</p>
@@ -218,6 +222,14 @@ export function LegalRagSidebar({
             pushToast={pushToast}
           />
         </div>
+      )}
+      {preview && activeCaseId && (
+        <DocumentPreview
+          base={base}
+          caseId={activeCaseId}
+          doc={preview}
+          onClose={() => setPreview(null)}
+        />
       )}
     </aside>
   );

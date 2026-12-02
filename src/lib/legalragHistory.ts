@@ -15,7 +15,6 @@ export interface Conversation {
 }
 
 const STORAGE_KEY = "nyaya.legalrag.conversations.v1";
-const MAX_CONVERSATIONS = 50;
 const TITLE_MAX_LEN = 56;
 
 export function uid(): string {
@@ -39,14 +38,12 @@ export function loadConversations(): Conversation[] {
   }
 }
 
-export function saveConversations(list: Conversation[]) {
+/** Drop the pre-backend localStorage copy once it has been uploaded. */
+export function clearLocalConversations() {
   try {
-    const trimmed = [...list]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, MAX_CONVERSATIONS);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.removeItem(STORAGE_KEY);
   } catch {
-    /* storage full/disabled — history just won't persist this session */
+    /* ignore */
   }
 }
 
