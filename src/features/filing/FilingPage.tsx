@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, FilePlus2, Paperclip, Plus, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, FilePlus2, Paperclip, Plus, Search, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { useCourtApi } from "../../lib/court/useCourt";
 import { useAsync } from "../../lib/useAsync";
 import { usePrincipal } from "../../lib/court/principal";
 import { validateCourtFile } from "../../lib/court/files";
-import type { FeeResult, FilingInput, FilingResult, Objection, PartyInput } from "../../lib/court/types";
+import type { AdvocateUser, FeeResult, FilingInput, FilingResult, Objection, PartyInput } from "../../lib/court/types";
 import { ApiErrorView, Btn, Field, KV, Notice, Panel, PanelHead, SelectInput, Skeleton, Tag, TextInput, useToast } from "../../components/bru/ui";
 import { addDays, humanize, inr, todayISO } from "../../lib/courtFormat";
 import { Link } from "../../lib/router";
@@ -35,6 +35,7 @@ export function FilingPage() {
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
 
   const types = useAsync((s) => api.caseTypes(s), [api]);
+  const advocates = useAsync((s) => api.advocates(s), [api], hasPermission("filing:submit"));
   const info = types.data?.case_types.find((t) => t.case_type === d.caseType);
 
   const [fee, setFee] = useState<FeeResult>();
@@ -148,7 +149,7 @@ export function FilingPage() {
                   </div>)}
               </div>))}
 
-            {d.step === 1 && <PartiesStep d={d} set={set} />}
+            {d.step === 1 && <PartiesStep d={d} set={set} advocates={advocates.data?.users ?? []} advocatesLoading={advocates.loading} advocatesError={advocates.error} reloadAdvocates={advocates.reload} />}
             {d.step === 2 && info && <DocsStep d={d} set={set} required={info.required_documents} />}
 
             {d.step === 3 && (
@@ -218,16 +219,27 @@ export function FeeView({ fee }: { fee: FeeResult }) {
   );
 }
 
-function PartiesStep({ d, set }: { d: Draft; set: (p: Partial<Draft>) => void }) {
+function PartiesStep({ d, set, advocates, advocatesLoading, advocatesError, reloadAdvocates }: {
+  d: Draft;
+  set: (p: Partial<Draft>) => void;
+  advocates: AdvocateUser[];
+  advocatesLoading: boolean;
+  advocatesError?: Error;
+  reloadAdvocates: () => void;
+}) {
   const upd = (i: number, p: Partial<PartyInput>) => set({ parties: d.parties.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   return (
     <div className="space-y-3">
+      {advocatesError && <ApiErrorView error={advocatesError} onRetry={reloadAdvocates} compact />}
       {d.parties.map((p, i) => (
         <fieldset key={i} className="grid gap-3 border border-ink bg-well p-3 md:grid-cols-3">
           <legend className="label-sm px-1 text-ink-soft">Party {i + 1}</legend>
           <Field label="Side">{(id) => <SelectInput id={id} value={p.side} onChange={(e) => upd(i, { side: e.target.value as PartyInput["side"] })}><option value="petitioner">Petitioner</option><option value="respondent">Respondent</option></SelectInput>}</Field>
           <Field label="Name">{(id) => <TextInput id={id} value={p.name} onChange={(e) => upd(i, { name: e.target.value })} />}</Field>
-          <Field label="Advocate">{(id) => <TextInput id={id} value={p.advocate ?? ""} onChange={(e) => upd(i, { advocate: e.target.value })} />}</Field>
+          <Field label="Advocate" hint="Search the directory or type a name.">{(id) => (
+            <AdvocateSearch id={id} value={p.advocate ?? ""} advocates={advocates} loading={advocatesLoading}
+              onChange={(value) => upd(i, { advocate: value })} />
+          )}</Field>
           <Field label="Email">{(id) => <TextInput id={id} type="email" value={p.email ?? ""} onChange={(e) => upd(i, { email: e.target.value })} />}</Field>
           <Field label="Phone">{(id) => <TextInput id={id} value={p.phone ?? ""} onChange={(e) => upd(i, { phone: e.target.value })} />}</Field>
           <div className="flex items-end justify-between gap-2">
@@ -237,6 +249,82 @@ function PartiesStep({ d, set }: { d: Draft; set: (p: Partial<Draft>) => void })
         </fieldset>))}
       <Btn onClick={() => set({ parties: [...d.parties, { side: "petitioner", name: "" }] })}><Plus className="h-4 w-4" />Add party</Btn>
       
+    </div>
+  );
+}
+
+function AdvocateSearch({ id, value, advocates, loading, onChange }: {
+  id: string;
+  value: string;
+  advocates: AdvocateUser[];
+  loading: boolean;
+  onChange: (value: string) => void;
+}) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const matches = useMemo(() => {
+    const query = value.trim().toLocaleLowerCase();
+    return advocates
+      .filter((advocate) => !query || advocate.display_name.toLocaleLowerCase().includes(query))
+      .sort((a, b) => a.display_name.localeCompare(b.display_name));
+  }, [advocates, value]);
+
+  const choose = (advocate: AdvocateUser) => {
+    onChange(advocate.display_name);
+    setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  return (
+    <div className="relative" onBlur={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+    }}>
+      <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-ink-soft" aria-hidden="true" />
+      <TextInput
+        id={id}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open && activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
+        autoComplete="off"
+        value={value}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActiveIndex(-1); }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => matches.length ? (index + 1) % matches.length : -1);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => matches.length ? (index < 0 ? matches.length - 1 : (index - 1 + matches.length) % matches.length) : -1);
+          } else if (e.key === "Enter" && open && activeIndex >= 0) {
+            e.preventDefault();
+            choose(matches[activeIndex]);
+          } else if (e.key === "Escape") {
+            setOpen(false);
+            setActiveIndex(-1);
+          }
+        }}
+        className="!pl-8"
+      />
+      {open && (
+        <div id={listId} role="listbox" aria-label="Available advocates"
+          className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto border border-ink bg-card shadow-hard">
+          {loading ? <p className="px-3 py-2 text-sm text-ink-soft" role="status">Loading advocates…</p> :
+            matches.length === 0 ? <p className="px-3 py-2 text-sm text-ink-soft" role="status">{advocates.length ? "No advocates match." : "No advocates available."}</p> :
+            matches.map((advocate, index) => (
+              <div key={advocate.id} id={`${listId}-option-${index}`} role="option" aria-selected={activeIndex === index}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => choose(advocate)}
+                className={`cursor-pointer px-3 py-2 text-sm hover:bg-olive-soft ${activeIndex === index ? "bg-olive-soft" : ""}`}>
+                {advocate.display_name}
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, configureAuth, request } from "./http";
+import { makeCourtApi } from "./court/api";
 import { NAV } from "../components/shell/nav";
 
 const response = (status: number, body: unknown) =>
@@ -11,6 +12,19 @@ afterEach(() => {
 });
 
 describe("authenticated HTTP client", () => {
+  it("loads the advocate directory from the advocate users endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response(200, {
+      users: [{ id: "adv-1", display_name: "Advocate One" }],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    configureAuth({ getAccessToken: () => "token", refresh: vi.fn(), onAuthFailure: vi.fn() });
+
+    const result = await makeCourtApi("https://court.test").advocates();
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://court.test/api/users?role=advocate");
+    expect(result.users).toEqual([{ id: "adv-1", display_name: "Advocate One" }]);
+  });
+
   it("injects the bearer token and includes credentials", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response(200, { ok: true }));
     vi.stubGlobal("fetch", fetchMock);

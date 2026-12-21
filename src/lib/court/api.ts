@@ -1,6 +1,6 @@
 import { jsonInit, request, requestBlob } from "../http";
 import type {
-  Availability, AuditEntry, CallLogRow, CaseDetail, CaseRow, CaseTypesResponse, CauseList, Connector, CourtHealth,
+  AdvocateUser, Availability, AuditEntry, CallLogRow, CaseDetail, CaseRow, CaseTypesResponse, CauseList, Connector, CourtHealth,
   DocText, DocumentDetail, DocumentSummary, FeeResult, FilingInput, FilingResult, HearingDetail, IntegrityReport,
   InvokeResult, Objection, Reminder, Resources, ScheduleResult, SearchHit, VersionOut, AttestationOut,
 } from "./types";
@@ -27,6 +27,7 @@ export function makeCourtApi(base: string) {
     health: (signal?: AbortSignal) => get<CourtHealth>("/health", signal),
     // filing
     caseTypes: (s?: AbortSignal) => get<CaseTypesResponse>("/api/filing/case-types", s),
+    advocates: (s?: AbortSignal) => get<{ users: AdvocateUser[] }>("/api/users?role=advocate", s),
     calcFee: (b: { case_type: string; claim_value: number | null; filing_date: string; exemptions: string[] }) =>
       post<FeeResult>("/api/filing/fees/calculate", b),
     validate: (b: FilingInput) => post<{ clean: boolean; objections: Objection[] }>("/api/filing/validate", b),
