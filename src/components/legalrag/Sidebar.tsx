@@ -156,8 +156,8 @@ export function LegalRagSidebar({
 
         {cases.length === 0 ? (
           <p className="px-0.5 text-xs leading-relaxed text-[var(--lr-text-faint)]">
-            No cases yet — create one to upload FIRs, charge sheets, or
-            evidence and get answers grounded in that document.
+            No cases yet — create an authorized Family Court context to upload
+            petitions, orders, or evidence and get decision-support answers.
           </p>
         ) : (
           <div className="space-y-0.5">

@@ -145,6 +145,9 @@ export function VideoRagPage() {
 
   return (
     <div className="theme-videorag flex h-full flex-col">
+      <div className="border-b border-[var(--lr-border)] bg-[var(--lr-bg-elevated)] px-4 py-2 text-xs text-[var(--lr-text-muted)]">
+        AI evidence analysis is auxiliary only. Speaker matches, citations, and detected contradictions are not established facts or judicial findings.
+      </div>
       <div className="relative flex min-h-0 flex-1">
         <VideoRagSidebar
           base={base}

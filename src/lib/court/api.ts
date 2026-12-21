@@ -32,8 +32,8 @@ export function makeCourtApi(base: string) {
       post<FeeResult>("/api/filing/fees/calculate", b),
     validate: (b: FilingInput) => post<{ clean: boolean; objections: Objection[] }>("/api/filing/validate", b),
     submit: (b: FilingInput) => post<FilingResult>("/api/filing", b),
-    listCases: (limit = 100, s?: AbortSignal) => get<{ cases: CaseRow[] }>(`/api/filing${qs({ limit })}`, s),
-    getCase: (id: string, s?: AbortSignal) => get<CaseDetail>(`/api/filing/cases/${encodeURIComponent(id)}`, s),
+    listCases: (limit = 100, s?: AbortSignal) => get<{ cases: CaseRow[] }>(`/api/cases${qs({ limit })}`, s),
+    getCase: (id: string, s?: AbortSignal) => get<CaseDetail>(`/api/cases/${encodeURIComponent(id)}`, s),
     // documents
     listDocuments: (f: { case_number?: string; doc_type?: string; limit?: number } = {}, s?: AbortSignal) =>
       get<DocumentSummary[]>(`/api/documents${qs(f)}`, s),

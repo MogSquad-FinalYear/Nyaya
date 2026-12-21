@@ -7,6 +7,7 @@ const READ: Record<Role, Classification[]> = {
   clerk: ["public", "restricted"],
   advocate: ["public", "restricted"],
   litigant: ["public", "restricted"],
+  police_officer: ["public"],
   prison_officer: ["public"],
   public: ["public"],
 };

@@ -1,29 +1,26 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, BarChart3, CalendarClock, FilePlus2, Gavel, ListChecks, Search, ShieldCheck, Video, LayoutGrid, FolderOpen } from "lucide-react";
+import { BarChart3, CalendarClock, FilePlus2, Gavel, ListChecks, Search, ShieldCheck, LayoutGrid, FolderOpen } from "lucide-react";
 import { useCourtApi } from "../../lib/court/useCourt";
 import { useAsync } from "../../lib/useAsync";
 import { Link, useRouter } from "../../lib/router";
 import { useAuth } from "../../lib/auth";
-import type { CaseDetail, CaseRow } from "../../lib/court/types";
-import { ApiErrorView, Btn, Chip, Drawer, EmptyBlock, KV, Panel, PanelHead, SelectInput, Segmented, Skeleton, Tag, TextInput, type Tone } from "../../components/bru/ui";
+import type { CaseRow } from "../../lib/court/types";
+import { ApiErrorView, Btn, Chip, Drawer, EmptyBlock, KV, Panel, PanelHead, Segmented, Skeleton, Tag, TextInput, type Tone } from "../../components/bru/ui";
 import { fmtDate, fmtDateTime, fmtTime, humanize, todayISO } from "../../lib/courtFormat";
 
 type View = "board" | "analytics" | "cause";
 type ColId = "filed" | "listed" | "today" | "closed";
 const COLS: { id: ColId; title: string; sub: string }[] = [
-  { id: "filed", title: "Filed", sub: "Scrutiny passed · no hearing yet" },
-  { id: "listed", title: "Hearing scheduled", sub: "Future hearing on calendar" },
+  { id: "filed", title: "Filed", sub: "Cases in filing or registered status" },
+  { id: "listed", title: "Hearing scheduled", sub: "Cases marked for a hearing" },
   { id: "today", title: "Daily cause list", sub: "Listed for today" },
   { id: "closed", title: "Adjourned / Disposed", sub: "No active hearing" },
 ];
 
-function columnOf(c: CaseDetail | undefined, today: string): ColId {
-  const hs = c?.hearings ?? [];
-  if (c && c.status !== "filed" && /dispos|closed|sealed/i.test(c.status)) return "closed";
-  const active = hs.filter((h) => h.status === "scheduled" || h.status === "part_heard");
-  if (active.some((h) => h.starts_at.slice(0, 10) === today)) return "today";
-  if (active.length) return "listed";
-  if (hs.length) return "closed";
+function columnOf(c: CaseRow, todayCases: ReadonlySet<string>): ColId {
+  if (/adjourn|dispos|closed|sealed/i.test(c.status)) return "closed";
+  if (todayCases.has(c.case_number)) return "today";
+  if (/scheduled|part[_ -]?heard|hearing/i.test(c.status)) return "listed";
   return "filed";
 }
 
@@ -36,44 +33,36 @@ export function BoardPage() {
   const today = todayISO();
   const [view, setView] = useState<View>("board");
   const [type, setType] = useState("ALL");
-  const [judge, setJudge] = useState("");
   const [q, setQ] = useState(search.get("q") ?? "");
   const [day, setDay] = useState(today);
   const openId = path.startsWith("/cases/") ? decodeURIComponent(path.slice(7)) : null;
 
-  const data = useAsync(async (signal) => {
-    const { cases } = await api.listCases(100, signal);
-    const details = await Promise.all(cases.map((c) => api.getCase(c.id, signal).catch(() => undefined)));
-    const [types, res] = await Promise.all([api.caseTypes(signal).catch(() => undefined), api.resources(signal).catch(() => undefined)]);
-    return { cases, details: new Map(details.filter(Boolean).map((d) => [d!.id, d!])), types: types?.case_types ?? [], judges: res?.judges ?? [] };
-  }, [api]);
+  const data = useAsync(async (signal) => (await api.listCases(100, signal)).cases, [api]);
+  const caseTypes = useAsync((signal) => api.caseTypes(signal), [api]);
+  const todayList = useAsync((signal) => api.causeList(today, signal), [api, today], view === "board");
   const docs = useAsync((s) => api.listDocuments({ limit: 200 }, s), [api]);
 
   const rows = useMemo(() => {
     if (!data.data) return [];
     const needle = q.trim().toLowerCase();
-    return data.data.cases.filter((c) => {
-      if (!staff) {
-        const me = (user?.display_name || "").toLowerCase();
-        const d = data.data!.details.get(c.id);
-        const related = c.filed_by === user?.id || (!!me && !!d?.parties.some((p) => p.name.toLowerCase() === me || (p.advocate ?? "").toLowerCase() === me));
-        if (!related) return false;
-      }
+    return data.data.filter((c) => {
       if (type !== "ALL" && c.case_type !== type) return false;
       if (needle && !(`${c.case_number} ${c.title}`.toLowerCase().includes(needle))) return false;
-      if (judge) { const d = data.data!.details.get(c.id); if (!d?.hearings.some((h) => h.judge_name === judge)) return false; }
       return true;
     });
-  }, [data.data, type, q, judge, staff, user]);
+  }, [data.data, type, q]);
 
+  const todayCases = useMemo(
+    () => new Set((todayList.data?.items ?? []).map((item) => item.case_number)),
+    [todayList.data],
+  );
   const byCol = useMemo(() => {
     const m: Record<ColId, CaseRow[]> = { filed: [], listed: [], today: [], closed: [] };
-    for (const c of rows) m[columnOf(data.data?.details.get(c.id), today)].push(c);
+    for (const c of rows) m[columnOf(c, todayCases)].push(c);
     return m;
-  }, [rows, data.data, today]);
+  }, [rows, todayCases]);
 
-  const hearingsTotal = data.data ? [...data.data.details.values()].reduce((n, d) => n + d.hearings.filter((h) => h.status === "scheduled" || h.status === "part_heard").length, 0) : 0;
-  const types = ["ALL", ...(data.data?.types.map((t) => t.case_type) ?? [])];
+  const types = ["ALL", ...(caseTypes.data?.case_types.map((t) => t.case_type) ?? [])];
 
   return (
     <div className="space-y-4 p-3 sm:p-5">
@@ -82,10 +71,6 @@ export function BoardPage() {
           <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl">{staff ? "Case board" : "My cases"}</h1>
           
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {staff && <SelectInput aria-label="Judge" value={judge} onChange={(e) => setJudge(e.target.value)} className="!w-auto !rounded-full font-semibold">
-              <option value="">All judges</option>
-              {data.data?.judges.map((j) => <option key={j.id} value={j.name}>{j.name}</option>)}
-            </SelectInput>}
             {canFile && <Btn variant="primary" onClick={() => navigate("/filing")}><FilePlus2 className="h-4 w-4" />File a case</Btn>}
           </div>
         </div>
@@ -109,8 +94,8 @@ export function BoardPage() {
       {data.error && <ApiErrorView error={data.error} onRetry={data.reload} />}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Dockets (visible to you)" value={data.data ? String(data.data.cases.length) : "…"} icon={<Gavel className="h-4 w-4" />} />
-        <Stat label="Active hearings" value={data.data ? String(hearingsTotal) : "…"} icon={<CalendarClock className="h-4 w-4" />} />
+        <Stat label="Dockets (visible to you)" value={data.data ? String(data.data.length) : "…"} icon={<Gavel className="h-4 w-4" />} />
+        <Stat label="Scheduled cases" value={data.data ? String(byCol.listed.length + byCol.today.length) : "…"} icon={<CalendarClock className="h-4 w-4" />} />
         <Stat label="On today's list" value={data.data ? String(byCol.today.length) : "…"} icon={<ListChecks className="h-4 w-4" />} />
         <Stat label="Documents visible" value={docs.data ? String(docs.data.length) : docs.error ? "—" : "…"} icon={<ShieldCheck className="h-4 w-4" />} />
       </div>
@@ -124,14 +109,14 @@ export function BoardPage() {
               
               <div className="space-y-3 p-3">
                 {byCol[col.id].length === 0 && <p className="border border-dashed border-ink-soft p-3 text-center text-xs text-ink-soft">No cases</p>}
-                {byCol[col.id].map((c) => <CaseCard key={c.id} c={c} d={data.data?.details.get(c.id)} today={today} />)}
+                {byCol[col.id].map((c) => <CaseCard key={c.id} c={c} />)}
               </div>
             </Panel>
           ))}
         </div>
       )}
-      {staff && view === "analytics" && data.data && <Analytics rows={rows} byCol={byCol} details={data.data.details} />}
-      {view === "cause" && <CauseListView day={day} setDay={setDay} judge={judge} />}
+      {staff && view === "analytics" && data.data && <Analytics rows={rows} byCol={byCol} />}
+      {view === "cause" && <CauseListView day={day} setDay={setDay} />}
 
       {openId && <CaseDrawer id={openId} onClose={() => navigate("/cases")} />}
     </div>
@@ -147,32 +132,22 @@ function Stat({ label, value, icon }: { label: string; value: string; icon: Reac
   );
 }
 
-function CaseCard({ c, d, today }: { c: CaseRow; d?: CaseDetail; today: string }) {
-  const pet = d?.parties.filter((p) => p.side === "petitioner") ?? [];
-  const res = d?.parties.filter((p) => p.side === "respondent") ?? [];
-  const advs = [...new Set((d?.parties ?? []).map((p) => p.advocate).filter(Boolean))] as string[];
-  const next = d?.hearings.find((h) => (h.status === "scheduled" || h.status === "part_heard") && h.starts_at.slice(0, 10) >= today);
-  const custody = d?.parties.some((p) => p.in_custody);
+function CaseCard({ c }: { c: CaseRow }) {
   const tone: Tone = c.status === "filed" ? "olive" : "neutral";
   return (
     <Link to={`/cases/${encodeURIComponent(c.id)}`} className="block border border-ink bg-card p-3 shadow-hard-sm transition hover:-translate-y-px hover:shadow-hard focus-visible:outline">
       <div className="flex items-center justify-between gap-2 text-[12px] font-semibold"><span>#{c.case_number}</span><Tag tone={tone}>{c.status}</Tag></div>
       <h3 className="mt-1.5 text-[15px] font-semibold leading-snug">{c.title}</h3>
-      {d && <p className="mt-1 text-xs text-ink-soft">{pet.map((p) => p.name).join(", ") || "—"} v. {res.map((p) => p.name).join(", ") || "—"}</p>}
-      {advs.length > 0 && <p className="text-xs text-ink-soft">Adv: {advs.join(", ")}</p>}
       <p className="mt-1 text-xs text-ink-soft">Filed {fmtDate(c.filed_at)}</p>
-      {next && <p className="mt-2 border border-ink bg-well px-2 py-1 text-xs"><CalendarClock className="mr-1 inline h-3 w-3" />{fmtDateTime(next.starts_at)} · {next.courtroom_name}<br />{next.judge_name}</p>}
-      <div className="mt-2 flex flex-wrap gap-1">
-        {custody && <Tag tone="bad"><Video className="h-3 w-3" />In custody</Tag>}
-        <Tag tone="neutral">{c.case_type}</Tag>
-      </div>
+      <p className="mt-1 text-xs text-ink-soft">{c.court_id} · {c.jurisdiction}</p>
+      <div className="mt-2"><Tag tone="neutral">{c.case_type}</Tag></div>
     </Link>
   );
 }
 
-function Analytics({ rows, byCol, details }: { rows: CaseRow[]; byCol: Record<ColId, CaseRow[]>; details: Map<string, CaseDetail> }) {
+function Analytics({ rows, byCol }: { rows: CaseRow[]; byCol: Record<ColId, CaseRow[]> }) {
   const byType = Object.entries(rows.reduce<Record<string, number>>((m, c) => ((m[c.case_type] = (m[c.case_type] ?? 0) + 1), m), {}));
-  const hearingStatus = Object.entries([...details.values()].flatMap((d) => d.hearings).reduce<Record<string, number>>((m, h) => ((m[h.status] = (m[h.status] ?? 0) + 1), m), {}));
+  const byStatus = Object.entries(rows.reduce<Record<string, number>>((m, c) => ((m[c.status] = (m[c.status] ?? 0) + 1), m), {}));
   const max = (xs: [string, number][]) => Math.max(1, ...xs.map((x) => x[1]));
   const Bars = ({ title, xs }: { title: string; xs: [string, number][] }) => (
     <Panel><PanelHead title={title} />
@@ -188,15 +163,15 @@ function Analytics({ rows, byCol, details }: { rows: CaseRow[]; byCol: Record<Co
     <div className="grid gap-3 md:grid-cols-3">
       <Bars title="Dockets by case type" xs={byType} />
       <Bars title="Dockets by board column" xs={COLS.map((c) => [c.title, byCol[c.id].length] as [string, number])} />
-      <Bars title="Hearings by status" xs={hearingStatus} />
+      <Bars title="Dockets by case status" xs={byStatus} />
     </div>
   );
 }
 
-function CauseListView({ day, setDay, judge }: { day: string; setDay: (d: string) => void; judge: string }) {
+function CauseListView({ day, setDay }: { day: string; setDay: (d: string) => void }) {
   const api = useCourtApi();
   const cl = useAsync((s) => api.causeList(day, s), [api, day]);
-  const items = (cl.data?.items ?? []).filter((i) => !judge || i.judge === judge);
+  const items = cl.data?.items ?? [];
   return (
     <Panel>
       <PanelHead title="Daily cause list" right={<TextInput type="date" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} className="!w-auto" />} />
@@ -204,7 +179,7 @@ function CauseListView({ day, setDay, judge }: { day: string; setDay: (d: string
         {cl.loading && <Skeleton />}
         {cl.error && <ApiErrorView error={cl.error} onRetry={cl.reload} />}
         {cl.data?.holiday && <Tag tone="warn">Court holiday: {cl.data.holiday}</Tag>}
-        {cl.data && items.length === 0 && <EmptyBlock title="Nothing listed" text="No hearings on this day for the selected judge." />}
+        {cl.data && items.length === 0 && <EmptyBlock title="Nothing listed" text="There are no cause-list entries for this day." />}
         {items.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[40rem] text-left text-sm">

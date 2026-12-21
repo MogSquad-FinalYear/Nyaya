@@ -5,7 +5,14 @@ import { NAV } from "./nav";
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { path } = useRouter();
-  const { user, logout } = useAuth();
+  const {
+    user,
+    logout,
+    activeRole,
+    activeJurisdiction,
+    setActiveRole,
+    setActiveJurisdiction,
+  } = useAuth();
   const items = user ? NAV.filter((n) => n.show(user)) : [];
   return (
     <>
@@ -32,8 +39,29 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         </nav>
         {user && (
           <div className="m-3 flex items-center gap-2 border border-ink bg-card p-2.5">
-            <div className="min-w-0 flex-1 text-sm"><p className="truncate font-semibold">{user.display_name || user.id}</p>
-              <p className="label-sm truncate text-ink-soft">{user.roles.join(", ")} · {user.jurisdictions.join(", ")}</p></div>
+            <div className="min-w-0 flex-1 space-y-1 text-sm">
+              <p className="truncate font-semibold">{user.display_name || user.id}</p>
+              {user.roles.length > 1 ? (
+                <select
+                  aria-label="Active role context"
+                  value={activeRole ?? user.roles[0]}
+                  onChange={(event) => setActiveRole(event.target.value)}
+                  className="w-full rounded border border-ink bg-card px-1 py-0.5 text-xs"
+                >
+                  {user.roles.map((role) => <option key={role} value={role}>{role}</option>)}
+                </select>
+              ) : <p className="label-sm truncate text-ink-soft">{user.roles.join(", ")}</p>}
+              {user.jurisdictions.length > 1 ? (
+                <select
+                  aria-label="Active jurisdiction"
+                  value={activeJurisdiction ?? user.jurisdictions[0]}
+                  onChange={(event) => setActiveJurisdiction(event.target.value)}
+                  className="w-full rounded border border-ink bg-card px-1 py-0.5 text-xs"
+                >
+                  {user.jurisdictions.map((jurisdiction) => <option key={jurisdiction} value={jurisdiction}>{jurisdiction}</option>)}
+                </select>
+              ) : <p className="label-sm truncate text-ink-soft">{user.jurisdictions.join(", ")}</p>}
+            </div>
             <button onClick={() => logout()} aria-label="Sign out" title="Sign out" className="rounded-full border border-ink p-1.5 hover:bg-olive-soft"><LogOut className="h-4 w-4" /></button>
           </div>)}
       </aside>

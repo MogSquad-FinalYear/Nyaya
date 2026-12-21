@@ -82,7 +82,7 @@ export function DocumentsPage() {
                 <li key={r.document_id}>
                   <Link to={`/documents/${r.document_id}${search.toString() ? `?${search}` : ""}`} aria-current={selected === r.document_id ? "true" : undefined}
                     className={`block border border-ink p-2.5 text-sm transition hover:bg-olive-soft ${selected === r.document_id ? "bg-olive-soft shadow-hard-sm" : "bg-card"}`}>
-                    <p className="flex items-start justify-between gap-2 font-semibold"><span className="min-w-0 break-words">{r.title}</span><span className="flex shrink-0 gap-1">{[...flags.entries()].some(([f, d]) => d.flagged && f.startsWith(`doc-${r.document_id}-`)) && <Tag tone="bad"><AlertTriangle className="h-3 w-3" />Flagged</Tag>}<Tag tone={CLS_TONE[r.classification]}>{r.classification}</Tag></span></p>
+                    <p className="flex items-start justify-between gap-2 font-semibold"><span className="min-w-0 break-words">{r.title}</span><span className="flex shrink-0 gap-1">{[...flags.entries()].some(([f, d]) => d.flagged && f.startsWith(`doc-${r.document_id}-`)) && <Tag tone="bad"><AlertTriangle className="h-3 w-3" />Screening indicator</Tag>}<Tag tone={CLS_TONE[r.classification]}>{r.classification}</Tag></span></p>
                     <p className="text-xs text-ink-soft">{humanize(r.doc_type)} · {r.case_number ?? "no case"} · {r.jurisdiction} · {r.meta}</p>
                     {r.excerpt && <p className="mt-1 text-xs italic text-ink-soft">…{r.excerpt.replace(/<[^>]+>/g, "")}…</p>}
                   </Link>
@@ -318,7 +318,7 @@ function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
         <Field label="File" hint="PDF, images, DOCX · max 50 MB (also checked by the server)">{(i) => <input id={i} type="file" onChange={(e) => { setFile(e.target.files?.[0]); setErr(""); }} />}</Field>
         <Field label="Title">{(i) => <TextInput id={i} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}</Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Case number">{(i) => <TextInput id={i} value={f.case_number} onChange={(e) => setF({ ...f, case_number: e.target.value })} placeholder="CRL.A 1/2026" />}</Field>
+          <Field label="Case number">{(i) => <TextInput id={i} value={f.case_number} onChange={(e) => setF({ ...f, case_number: e.target.value })} placeholder="FC 1/2026" />}</Field>
           <Field label="Document type">{(i) => <TextInput id={i} value={f.doc_type} onChange={(e) => setF({ ...f, doc_type: e.target.value })} />}</Field>
         </div>
         <Field label="Classification" hint={`Stored in jurisdiction ${principal.jurisdiction}.`}>{(i) => <SelectInput id={i} value={f.classification} onChange={(e) => setF({ ...f, classification: e.target.value })}><option value="public">public</option><option value="restricted">restricted</option><option value="sealed">sealed</option></SelectInput>}</Field>
@@ -345,13 +345,14 @@ function ImageCheck({ docId, v }: { docId: string; v: VersionOut }) {
   }, [api, docId, v.version_no, v.filename, v.media_type, settings.cernpix, tick]);
 
   if (err) return <div className="mt-2 flex items-center gap-2 border border-ink bg-well p-2 text-sm"><AlertTriangle className="h-4 w-4" />Image check unavailable.<Btn onClick={() => setTick((t) => t + 1)}>Retry</Btn></div>;
-  if (!res) return <div className="mt-2 flex items-center gap-2 border border-ink bg-well p-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Checking image authenticity…</div>;
+  if (!res) return <div className="mt-2 flex items-center gap-2 border border-ink bg-well p-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Running optional image screening…</div>;
   return res.flagged ? (
     <div className="mt-2 border border-bad bg-bad-bg p-2.5 text-sm" role="alert">
-      <p className="flex flex-wrap items-center gap-2 font-semibold text-bad"><AlertTriangle className="h-4 w-4" />Flagged — likely AI-generated or manipulated<Tag tone="bad">{Math.round(res.score * 100)}%</Tag></p>
+      <p className="flex flex-wrap items-center gap-2 font-semibold text-bad"><AlertTriangle className="h-4 w-4" />Screening indicator<Tag tone="bad">{Math.round(res.score * 100)}%</Tag></p>
       <p className="mt-1"><b>{res.detector_display_name}:</b> {res.reason}</p>
+      <p className="mt-1 text-xs text-ink-soft">Technical screening only; this result does not determine authenticity or admissibility.</p>
     </div>
   ) : (
-    <div className="mt-2 flex flex-wrap items-center gap-2 border border-ok bg-ok-bg p-2 text-sm text-ok"><CheckCircle2 className="h-4 w-4" /><b>No manipulation detected</b><span className="text-ink-soft">{res.detector_display_name} · {Math.round(res.score * 100)}%</span></div>
+    <div className="mt-2 flex flex-wrap items-center gap-2 border border-ok bg-ok-bg p-2 text-sm text-ok"><CheckCircle2 className="h-4 w-4" /><b>No automated screening indicator</b><span className="text-ink-soft">{res.detector_display_name} · {Math.round(res.score * 100)}%</span><span className="w-full text-xs text-ink-soft">Technical screening only; it does not establish authenticity or admissibility.</span></div>
   );
 }

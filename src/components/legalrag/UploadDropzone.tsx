@@ -68,7 +68,7 @@ export function UploadDropzone({
           <CloudUpload className="h-4 w-4 text-[var(--lr-text-faint)]" />
         )}
         <span className="text-[11px] font-medium text-[var(--lr-text-muted)]">
-          {busy ? "Ingesting document…" : "Drop a FIR, charge sheet, or evidence file"}
+          {busy ? "Ingesting document…" : "Drop a petition, order, or evidence file"}
         </span>
         <span className="text-[10px] text-[var(--lr-text-faint)]">PDF, JPG, PNG, TIFF</span>
         <input

@@ -57,7 +57,14 @@ export function FilingPage() {
     case_type: d.caseType, title: d.title.trim(), jurisdiction: principal.jurisdiction,
     claim_value: d.claim.trim() === "" ? null : Number(d.claim),
     cause_of_action_date: d.cause, filing_date: d.filing, exemptions: d.exemptions,
-    parties: d.parties.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim(), email: p.email?.trim() || undefined, phone: p.phone?.trim() || undefined, advocate: p.advocate?.trim() || undefined })),
+    parties: d.parties.filter((p) => p.name.trim()).map((p) => ({
+      ...p,
+      name: p.name.trim(),
+      email: p.email?.trim() || undefined,
+      phone: p.phone?.trim() || undefined,
+      advocate: p.advocate?.trim() || undefined,
+      advocate_bar_council_id: p.advocate_bar_council_id || undefined,
+    })),
     documents: Object.entries(d.docs).map(([role, v]) => ({ document_id: v.document_id, role })),
   }), [d, principal.jurisdiction]);
 
@@ -72,6 +79,9 @@ export function FilingPage() {
     if (s === 1) {
       if (!d.parties.some((p) => p.side === "petitioner" && p.name.trim())) return "At least one named petitioner is required.";
       if (!d.parties.some((p) => p.side === "respondent" && p.name.trim())) return "At least one named respondent is required (the validator will also object).";
+      if (d.parties.some((p) => p.advocate?.trim() && !p.advocate_bar_council_id)) {
+        return "Select each advocate from the directory so their Bar Council ID is included.";
+      }
     }
     return null;
   };
@@ -132,7 +142,7 @@ export function FilingPage() {
                   <SelectInput id={id} value={d.caseType} onChange={(e) => set({ caseType: e.target.value, docs: {} })}>
                     <option value="">Select…</option>{types.data?.case_types.map((t) => <option key={t.case_type} value={t.case_type}>{t.case_type}</option>)}
                   </SelectInput>)}</Field>
-                <Field label="Case title">{(id) => <TextInput id={id} value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Ramesh Kumar v. State of Karnataka" />}</Field>
+                <Field label="Case title">{(id) => <TextInput id={id} value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Petitioner v. Respondent" />}</Field>
                 <Field label="Cause-of-action date">{(id) => <TextInput id={id} type="date" value={d.cause} onChange={(e) => set({ cause: e.target.value })} />}</Field>
                 <Field label="Filing date" hint="Fee schedule is selected by this date.">{(id) => <TextInput id={id} type="date" value={d.filing} onChange={(e) => set({ filing: e.target.value })} />}</Field>
                 <Field label="Claim value (INR, optional)" hint="Used for ad valorem fees (e.g. O.S).">{(id) => <TextInput id={id} inputMode="decimal" value={d.claim} onChange={(e) => set({ claim: e.target.value })} />}</Field>
@@ -236,9 +246,9 @@ function PartiesStep({ d, set, advocates, advocatesLoading, advocatesError, relo
           <legend className="label-sm px-1 text-ink-soft">Party {i + 1}</legend>
           <Field label="Side">{(id) => <SelectInput id={id} value={p.side} onChange={(e) => upd(i, { side: e.target.value as PartyInput["side"] })}><option value="petitioner">Petitioner</option><option value="respondent">Respondent</option></SelectInput>}</Field>
           <Field label="Name">{(id) => <TextInput id={id} value={p.name} onChange={(e) => upd(i, { name: e.target.value })} />}</Field>
-          <Field label="Advocate" hint="Search the directory or type a name.">{(id) => (
+          <Field label="Advocate" hint="Select an advocate from the directory to include their Bar Council ID.">{(id) => (
             <AdvocateSearch id={id} value={p.advocate ?? ""} advocates={advocates} loading={advocatesLoading}
-              onChange={(value) => upd(i, { advocate: value })} />
+              onChange={(value, barCouncilId) => upd(i, { advocate: value, advocate_bar_council_id: barCouncilId })} />
           )}</Field>
           <Field label="Email">{(id) => <TextInput id={id} type="email" value={p.email ?? ""} onChange={(e) => upd(i, { email: e.target.value })} />}</Field>
           <Field label="Phone">{(id) => <TextInput id={id} value={p.phone ?? ""} onChange={(e) => upd(i, { phone: e.target.value })} />}</Field>
@@ -258,7 +268,7 @@ function AdvocateSearch({ id, value, advocates, loading, onChange }: {
   value: string;
   advocates: AdvocateUser[];
   loading: boolean;
-  onChange: (value: string) => void;
+  onChange: (value: string, barCouncilId?: string) => void;
 }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -266,12 +276,14 @@ function AdvocateSearch({ id, value, advocates, loading, onChange }: {
   const matches = useMemo(() => {
     const query = value.trim().toLocaleLowerCase();
     return advocates
-      .filter((advocate) => !query || advocate.display_name.toLocaleLowerCase().includes(query))
+      .filter((advocate) => !query ||
+        advocate.display_name.toLocaleLowerCase().includes(query) ||
+        advocate.bar_council_id.toLocaleLowerCase().includes(query))
       .sort((a, b) => a.display_name.localeCompare(b.display_name));
   }, [advocates, value]);
 
   const choose = (advocate: AdvocateUser) => {
-    onChange(advocate.display_name);
+    onChange(advocate.display_name, advocate.bar_council_id);
     setOpen(false);
     setActiveIndex(-1);
   };
@@ -291,7 +303,7 @@ function AdvocateSearch({ id, value, advocates, loading, onChange }: {
         autoComplete="off"
         value={value}
         onFocus={() => setOpen(true)}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); setActiveIndex(-1); }}
+        onChange={(e) => { onChange(e.target.value, undefined); setOpen(true); setActiveIndex(-1); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -320,7 +332,7 @@ function AdvocateSearch({ id, value, advocates, loading, onChange }: {
               <div key={advocate.id} id={`${listId}-option-${index}`} role="option" aria-selected={activeIndex === index}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => choose(advocate)}
                 className={`cursor-pointer px-3 py-2 text-sm hover:bg-olive-soft ${activeIndex === index ? "bg-olive-soft" : ""}`}>
-                {advocate.display_name}
+                {advocate.display_name} <span className="text-xs text-ink-soft">({advocate.bar_council_id})</span>
               </div>
             ))}
         </div>

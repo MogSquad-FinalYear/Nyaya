@@ -23,11 +23,15 @@ type MeResponse = AuthUser | { user: AuthUser };
 interface AuthContextValue {
   accessToken: string | null;
   user: AuthUser | null;
+  activeRole: string | null;
+  activeJurisdiction: string | null;
   loading: boolean;
   restoring: boolean;
   login: (userId: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<string>;
+  setActiveRole: (role: string) => void;
+  setActiveJurisdiction: (jurisdiction: string) => void;
   hasPermission: (permission: string) => boolean;
 }
 
@@ -38,6 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings();
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [activeRole, setActiveRoleState] = useState<string | null>(null);
+  const [activeJurisdiction, setActiveJurisdictionState] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
 
@@ -57,8 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       { skipRefresh: true },
     );
+    const verifiedUser = "user" in me ? me.user : me;
     setAccessToken(response.access_token);
-    setUser("user" in me ? me.user : me);
+    setUser(verifiedUser);
+    setActiveRoleState((current) => current && verifiedUser.roles.includes(current) ? current : verifiedUser.roles[0] ?? null);
+    setActiveJurisdictionState((current) => current && verifiedUser.jurisdictions.includes(current) ? current : verifiedUser.jurisdictions[0] ?? null);
     return response.access_token;
   }, [settings.court]);
 
@@ -70,6 +79,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       () => {
         setAccessToken(null);
         setUser(null);
+        setActiveRoleState(null);
+        setActiveJurisdictionState(null);
       },
     );
     restorePromise.finally(() => setRestoring(false));
@@ -99,8 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: { Authorization: `Bearer ${response.access_token}` },
         credentials: "include",
       }, { skipAuth: true, skipRefresh: true });
+      const verifiedUser = "user" in me ? me.user : me;
       setAccessToken(response.access_token);
-      setUser("user" in me ? me.user : me);
+      setUser(verifiedUser);
+      setActiveRoleState(verifiedUser.roles[0] ?? null);
+      setActiveJurisdictionState(verifiedUser.jurisdictions[0] ?? null);
     } finally {
       setLoading(false);
     }
@@ -112,19 +126,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onAuthFailure: () => {
       setAccessToken(null);
       setUser(null);
+      setActiveRoleState(null);
+      setActiveJurisdictionState(null);
     },
   }), [accessToken, refresh]);
 
   const value = useMemo<AuthContextValue>(() => ({
     accessToken,
     user,
+    activeRole,
+    activeJurisdiction,
     loading,
     restoring,
     login,
     logout,
     refresh,
+    setActiveRole: (role: string) => setActiveRoleState((current) => user?.roles.includes(role) ? role : current),
+    setActiveJurisdiction: (jurisdiction: string) =>
+      setActiveJurisdictionState((current) => user?.jurisdictions.includes(jurisdiction) ? jurisdiction : current),
     hasPermission: (permission) => !!user?.permissions.includes(permission),
-  }), [accessToken, user, loading, restoring, login, logout, refresh]);
+  }), [accessToken, user, activeRole, activeJurisdiction, loading, restoring, login, logout, refresh]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

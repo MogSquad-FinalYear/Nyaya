@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from "./lib/auth";
 import { RouterProvider, useRouter } from "./lib/router";
 import { ToastProvider } from "./components/bru/ui";
 import { AppShell } from "./components/shell/AppShell";
-import { NAV } from "./components/shell/nav";
 import { LegalRagPage } from "./pages/LegalRagPage";
 import { VideoRagPage } from "./pages/VideoRagPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -12,20 +11,22 @@ import { BoardPage } from "./features/board/BoardPage";
 import { FilingPage } from "./features/filing/FilingPage";
 import { DocumentsPage } from "./features/documents/DocumentsPage";
 import { SchedulingPage } from "./features/scheduling/SchedulingPage";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
 
 const starts = (p: string, base: string) => p === base || p.startsWith(base + "/");
 
 function Routes() {
   const { path, navigate } = useRouter();
-  const { user } = useAuth();
-  const allowed = (to: string) => !user || NAV.find((n) => n.to === to)?.show(user) !== false;
-  useEffect(() => { if (path === "/" || path === "/index.html") navigate("/cases", { replace: true }); }, [path, navigate]);
+  useEffect(() => {
+    if (path === "/" || path === "/index.html" || path === "/dashboard") navigate("/cases", { replace: true });
+  }, [path, navigate]);
 
   let page: JSX.Element | null = null;
   if (starts(path, "/cases")) page = <BoardPage />;
-  else if (path === "/filing") page = allowed("/filing") ? <FilingPage /> : null;
-  else if (starts(path, "/documents")) page = allowed("/documents") ? <DocumentsPage /> : null;
-  else if (path === "/schedule") page = allowed("/schedule") ? <SchedulingPage /> : null;
+  else if (path === "/filing") page = <ProtectedRoute all={["filing:submit"]}><FilingPage /></ProtectedRoute>;
+  else if (starts(path, "/documents")) page = <ProtectedRoute all={["documents:read"]}><DocumentsPage /></ProtectedRoute>;
+  else if (path === "/schedule" || path === "/hearings") page =
+    <ProtectedRoute all={["scheduling:write"]}><SchedulingPage /></ProtectedRoute>;
   else if (path === "/law") page = <LegalRagPage />;
   else if (path === "/video") page = <VideoRagPage />;
   if (page) return starts(path, "/law") || starts(path, "/video") ? <div className="h-full">{page}</div> : page;

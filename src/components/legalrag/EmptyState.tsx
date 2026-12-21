@@ -1,10 +1,10 @@
 import { BadgeCheck, Library, Scale, ScrollText } from "lucide-react";
 
 const EXAMPLES = [
-  "What is the punishment for hacking under the IT Act?",
-  "What constitutes cheating under Section 420?",
-  "Explain the ingredients of dowry death under the law.",
-  "What is the procedure for filing an FIR?",
+  "What factors may the court consider for interim maintenance?",
+  "How is child custody generally determined in Family Court proceedings?",
+  "What documents are commonly filed in a mutual consent divorce petition?",
+  "Explain the role of mediation in a matrimonial dispute.",
 ];
 
 const FEATURES: { icon: typeof Library; label: string }[] = [

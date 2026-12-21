@@ -1,97 +1,126 @@
-# Veritas
+# NYAYA
 
-Unified frontend for three independent backends:
+NYAYA is a React/Vite frontend for an Indian Family Court Management System.
+It presents court operations, filing, documents, hearings, legal research,
+video evidence review, and optional image screening through independent
+backends.
 
-| Tool | Backend | Framework | Default port |
-|---|---|---|---|
-| Deepfake Detection | `cernpix-backend/` | Flask | `8010` |
-| Legal RAG | `legal-rag-system/backend/` | FastAPI | `8000` |
-| VideoRAG | `VideoRAG/backend/` | FastAPI | `8001` |
+The Court Backend is authoritative for authentication, roles, jurisdictions,
+effective permissions, case records, case types, resource access, and filing
+rules. The frontend never grants access solely from a role name.
 
-This app is only the frontend. It does not contain any model code — it calls
-the three backends over HTTP from the browser. Each backend's URL is set
-independently in **Settings**, so any mix is fine: all three remote, all
-three local, or (a common split) Deepfake Detection + VideoRAG on one
-machine and Legal RAG running alongside the frontend on another — see
-"Pointing it at the backends" below.
+## Scope
 
-## Design
+Family Court case types are returned by the Court Backend. They include:
 
-- Sidebar: **Upload**, **Deepfake Detection**, **Legal RAG**, **VideoRAG**, plus **Settings**. This outer shell is Veritas's own — the point of the app is one frontend for three backends.
-- Each of the three tool pages is a faithful port of its standalone app's own UI and workflow, not a generic reskin:
-  - **Deepfake Detection** reproduces CernPix — the Add Images / All Files / Flagged gallery, folder uploads, and hover-to-reveal flagged detail card, in CernPix's neutral + blue theme.
-  - **Legal RAG** reproduces Nyaya — the case/history sidebar, IRAC coverage bars, inline `[SECTION_ID]` citation chips that jump to full citation cards, and warnings banner, in the same neutral + blue theme as Deepfake Detection and Upload.
-  - **VideoRAG** reproduces Kubrick — the evidence library with case badges, the upload flow's two-phase progress (upload → processing), the case panel's Speakers/Testimony/Contradictions tabs, and the clip-triggered video player panel. It shares Legal RAG's home screen layout and composer, and both use the same neutral + blue theme as Deepfake Detection and Upload.
-- **Upload** is a shared staging area — drop a file once and it's available to pick from in whichever tool needs it (images → Deepfake Detection, videos → VideoRAG, PDFs/scans → Legal RAG case documents). Each tool also has its own dropzone for convenience.
-- One light/dark toggle (bottom of the sidebar, next to Settings) switches the whole app. Saved in the browser; defaults to the OS preference.
-- Live green/amber/red connection dots per backend in the sidebar.
-- Backend URLs are runtime-configurable from the **Settings** modal (saved to the browser's `localStorage`, no rebuild needed) — this is how you point the copied frontend at this machine's LAN IP.
+- Divorce Petition
+- Mutual Consent Divorce
+- Judicial Separation
+- Restitution of Conjugal Rights
+- Annulment / Nullity of Marriage
+- Maintenance Petition
+- Child Custody Petition
+- Child Visitation and Access Rights
+- Guardianship Petition
+- Marital Property Dispute
+- Marital Relationship Injunction
+- Legitimacy Declaration
 
-## Run it
+Legal requirements and personal-law distinctions are not hardcoded in the
+frontend. Court-specific fee and scrutiny behavior come from the Court
+Backend.
+
+## Services
+
+| Service | Environment variable | Responsibility |
+|---|---|---|
+| Court Backend | `VITE_COURT_URL` | Authentication, Family Court cases, filing, documents, scheduling |
+| Legal RAG | `VITE_LEGALRAG_URL` | Legal research decision support |
+| VideoRAG | `VITE_VIDEORAG_URL` | Video evidence analysis |
+| CernPix | `VITE_CERNPIX_URL` | Optional image-screening indicators |
+
+Each integration remains independent. No confidential court record is
+automatically uploaded to Legal RAG or VideoRAG.
+
+## Authentication and authorization
+
+- Court login uses `POST /api/auth/login`.
+- Short-lived RS256 bearer access tokens are held in memory.
+- Refresh tokens remain in the HttpOnly `veritas_refresh` cookie.
+- Logout uses `POST /api/auth/logout`.
+- Session restoration uses `POST /api/auth/refresh` and `GET /api/auth/me`.
+- The frontend never sends legacy `X-User-Id`, `X-Role`, or
+  `X-Jurisdiction` headers.
+- Navigation and protected routes use permissions returned by `/api/auth/me`.
+- Multi-role and multi-jurisdiction accounts expose an explicit in-memory
+  active role and jurisdiction context. Selecting a context does not grant or
+  change backend permissions.
+- Restricted resource responses may be returned as neutral 404s by the
+  backend and are handled without revealing resource existence.
+
+## Routes
+
+- `/cases` and `/cases/:caseId`
+- `/filing`
+- `/documents` and `/documents/:documentId`
+- `/schedule` and `/hearings`
+- `/law`
+- `/video`
+- `/login`
+
+`/dashboard` and `/index.html` redirect to `/cases`. The Court Backend performs
+the final authorization for every protected resource and operation.
+
+## Development
+
+Requirements:
+
+- Node.js 18 or newer
 
 ```bash
 npm install
-npm run dev -- --host       # exposes on the LAN, e.g. http://<this-machine-ip>:5174
-```
-
-Or build static files and serve them:
-
-```bash
+npm run dev -- --host
+npm test
+npm run lint
 npm run build
 npm run preview -- --host
 ```
 
-Node.js (18+) must be installed on whichever machine runs the frontend.
-
-### Pointing it at the backends
-
-Open **Settings** (bottom of the sidebar) and set each backend's address —
-`http://localhost:<port>` if that backend runs on the same machine as the
-frontend, or `http://<backend-machine-ip>:<port>` if it runs elsewhere on
-the LAN.
-
-**Current split:** Deepfake Detection and VideoRAG run on the backend
-machine (`172.17.149.233` at time of writing — confirm with `hostname -I`
-on that machine, since this can change); Legal RAG runs locally, alongside
-the frontend.
-
-- Deepfake Detection → `http://172.17.149.233:8010`
-- VideoRAG → `http://172.17.149.233:8001`
-- Legal RAG → `http://localhost:8000`
-
-## Backend changes
-
-Already applied and verified live (VideoRAG restarted, confirmed reachable
-and CORS-clean from a real browser pointed at this frontend). Full diffs
-and line numbers are in **[`BACKEND_CHANGES.md`](./BACKEND_CHANGES.md)**.
-Short version:
-
-- **VideoRAG** (`backend/config.py`, `backend/main.py`): CORS was hardcoded
-  to two `localhost:5173` origins → now reads `CORS_ORIGINS` (default `*`).
-  Default port moved `8000` → `8001` to stop clashing with Legal RAG, and
-  the `__main__` entry point now actually honors it.
-- **Legal RAG** (`backend/app/config.py`, `backend/app/main.py`):
-  `CORS_ORIGINS` default was `localhost:3000` only → now `*`. Added a
-  `__main__` block so `python -m app.main` binds `0.0.0.0` (its `HOST`/
-  `PORT` config existed but nothing previously called `uvicorn.run` with it).
-- **CernPix**: no change — already `0.0.0.0` + open CORS.
-
-### How to run (on the backend machine)
+Configure service URLs through Vite environment variables:
 
 ```bash
-# Deepfake Detection
-cd cernpix-backend && python app.py
-# → 0.0.0.0:8010
-
-# VideoRAG
-cd VideoRAG && ./.venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port 8001
-# → 0.0.0.0:8001
-
-# Legal RAG — needs its corpus indexed first if you haven't already
-# (see legal-rag-system/rag/README.md "Setup"), then:
-cd legal-rag-system/backend && python -m app.main
-# → 0.0.0.0:8000
+VITE_COURT_URL=http://localhost:8020
+VITE_LEGALRAG_URL=http://localhost:8000
+VITE_VIDEORAG_URL=http://localhost:8001
+VITE_CERNPIX_URL=http://localhost:8010
 ```
 
-Make sure the backend machine's firewall allows inbound connections on
-`8010`, `8000`, and `8001` from the frontend machine.
+Do not place refresh tokens or confidential party data in browser storage.
+Filing drafts are kept in memory only and are not persisted to localStorage or
+sessionStorage.
+
+## Implemented frontend areas
+
+- Family Court case board and case details
+- Backend-configured case-type filing workflow
+- Court fee calculation and filing scrutiny
+- Document registry, versions, extraction, integrity, audit, signature, and seal
+  controls
+- Hearing availability, conflict display, scheduling, adjournment, and cause
+  lists
+- Independent Legal RAG and VideoRAG pages
+- Optional CernPix screening indicators embedded in image documents
+
+## Known limitations
+
+- Court fees in the backend may be placeholder rates, not statutory fees.
+- Digital signatures and seals in the backend are HMAC-based tamper evidence,
+  not legally verifiable PKI signatures.
+- Scheduling reminders are queued only; no delivery transport is guaranteed.
+- The prison role is disabled in the backend by default.
+- Police task interfaces are not added here until their request and response
+  schemas are available and verified.
+- Legal RAG and VideoRAG outputs remain decision support and auxiliary evidence
+  tools, never judicial findings.
+- CernPix output is a technical screening indicator and does not establish
+  image authenticity or admissibility.

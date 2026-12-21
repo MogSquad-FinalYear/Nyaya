@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, configureAuth, request } from "./http";
 import { makeCourtApi } from "./court/api";
 import { NAV } from "../components/shell/nav";
+import { hasAllPermissions, hasAnyPermission, hasPermission } from "../auth/permissions";
 
 const response = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -177,5 +178,33 @@ describe("authenticated HTTP client", () => {
 
     expect(visible(["documents:read", "filing:submit"])).toEqual(["/cases", "/filing", "/documents", "/law", "/video"]);
     expect(visible(["documents:read", "scheduling:write"])).toContain("/schedule");
+  });
+
+  it("evaluates backend effective permissions for multi-role users", () => {
+    const user = {
+      id: "multi",
+      display_name: "Multi Role",
+      roles: ["litigant", "advocate"],
+      jurisdictions: ["Delhi", "Mumbai"],
+      permissions: ["filing:submit", "documents:read"],
+      active: true,
+    };
+    expect(hasPermission(user, "filing:submit")).toBe(true);
+    expect(hasAnyPermission(user, ["scheduling:write", "filing:submit"])).toBe(true);
+    expect(hasAllPermissions(user, ["filing:submit", "documents:read"])).toBe(true);
+    expect(hasAllPermissions(user, ["filing:submit", "cases:seal"])).toBe(false);
+  });
+
+  it("does not grant police or prison access from an active role label", () => {
+    const police = {
+      id: "police",
+      display_name: "Assigned Officer",
+      roles: ["police_officer"],
+      jurisdictions: ["Delhi"],
+      permissions: [],
+      active: true,
+    };
+    expect(hasPermission(police, "cases:read")).toBe(false);
+    expect(NAV.filter((item) => item.show(police)).map((item) => item.to)).not.toContain("/documents");
   });
 });

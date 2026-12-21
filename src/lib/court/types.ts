@@ -1,6 +1,6 @@
 // Types mirror the Court-system API (app/routers/*, app/models.py) as verified against the running server.
-export type Role = "judge" | "registrar" | "clerk" | "advocate" | "litigant" | "prison_officer" | "public";
-export const ROLES: Role[] = ["judge", "registrar", "clerk", "advocate", "litigant", "prison_officer", "public"];
+export type Role = "judge" | "registrar" | "clerk" | "advocate" | "litigant" | "police_officer" | "prison_officer" | "public";
+export const ROLES: Role[] = ["judge", "registrar", "clerk", "advocate", "litigant", "police_officer", "prison_officer", "public"];
 export type Classification = "public" | "restricted" | "sealed";
 
 export interface Principal { userId: string; role: Role; jurisdiction: string }
@@ -21,8 +21,16 @@ export interface FeeResult {
   subtotal: number; waived: number; total: number; lines: FeeLine[]; ad_valorem_slabs: FeeSlab[]; disclaimer: string;
 }
 export interface Objection { code: string; message: string; remedy: string }
-export interface AdvocateUser { id: string; display_name: string }
-export interface PartyInput { side: "petitioner" | "respondent"; name: string; advocate?: string; email?: string; phone?: string; in_custody?: boolean }
+export interface AdvocateUser { id: string; display_name: string; bar_council_id: string }
+export interface PartyInput {
+  side: "petitioner" | "respondent";
+  name: string;
+  advocate?: string;
+  advocate_bar_council_id?: string;
+  email?: string;
+  phone?: string;
+  in_custody?: boolean;
+}
 export interface FilingInput {
   case_type: string; title: string; jurisdiction: string; claim_value: number | null;
   cause_of_action_date: string; filing_date: string; exemptions: string[];

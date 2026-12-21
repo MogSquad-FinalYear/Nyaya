@@ -5,7 +5,6 @@ import {
   type ChatMessage,
   type Conversation,
   deriveTitle,
-  loadConversations,
   clearLocalConversations,
   uid,
   upsertConversation,
@@ -24,19 +23,13 @@ export function LegalRagPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
-  // Chats live on the backend. Any chats left in this browser's localStorage
-  // from before are uploaded once, then cleared.
+  // Conversations and party documents must not remain in browser storage.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        let server = await api.listConversations(base);
-        const legacy = loadConversations().filter((l) => !server.some((s) => s.id === l.id));
-        if (legacy.length) {
-          await Promise.all(legacy.map((c) => api.saveConversation(base, c)));
-          server = [...server, ...legacy];
-        }
         clearLocalConversations();
+        const server = await api.listConversations(base);
         if (!cancelled) setConversations(server);
       } catch {
         /* backend not reachable yet — HealthPill reflects this */
@@ -167,6 +160,9 @@ export function LegalRagPage() {
 
   return (
     <div className="theme-legalrag flex h-full flex-col">
+      <div className="border-b border-[var(--lr-border)] bg-[var(--lr-bg-elevated)] px-4 py-2 text-xs text-[var(--lr-text-muted)]">
+        Decision support only. Citations and generated answers are not judicial decisions and must be verified by an authorized court user.
+      </div>
       <div className="relative flex min-h-0 flex-1">
         <LegalRagSidebar
           base={base}
