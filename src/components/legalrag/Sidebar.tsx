@@ -1,64 +1,101 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  FolderClosed,
+  ChevronRight,
+  FileText,
+  Loader2,
   MessagesSquare,
-  Plus,
+  RotateCw,
+  Search,
   SquarePen,
   Trash2,
 } from "lucide-react";
-import type { CaseDocument, CaseInfo } from "../../lib/api/legalrag";
+import type { CaseRelation, MyCase, MyCaseDocument } from "../../lib/api/legalrag";
 import type { Conversation } from "../../lib/legalragHistory";
 import { groupByRecency } from "../../lib/legalragHistory";
-import { initials } from "./ui";
-import { UploadDropzone } from "./UploadDropzone";
 import { DocumentPreview } from "./DocumentPreview";
+import { LrBadge } from "./ui";
 
-const CASE_ID_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
+const RELATION_LABEL: Record<CaseRelation, string> = {
+  registrar: "Registrar access",
+  jurisdiction: "Your jurisdiction",
+  assigned_judge: "Assigned to you",
+  filed: "Filed by you",
+  advocate: "Advocate on record",
+  in_custody: "Party in custody",
+};
+
+/** Whether questions about the case can draw on this document yet. */
+function IndexBadge({ doc }: { doc: MyCaseDocument }) {
+  switch (doc.index_status) {
+    case "indexed":
+      return <LrBadge tone="success">Indexed</LrBadge>;
+    case "queued":
+    case "indexing":
+      return <LrBadge tone="info">Indexing…</LrBadge>;
+    case "failed":
+      return (
+        <span title={doc.index_error ?? "Indexing failed"}>
+          <LrBadge tone="danger">Failed</LrBadge>
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+/** Show a filter box once the list gets long (registrars and clerks see many cases). */
+const FILTER_THRESHOLD = 6;
 
 export function LegalRagSidebar({
-  base,
   conversations,
   activeConversationId,
   onSelectConversation,
   onDeleteConversation,
   onNewChat,
   cases,
+  casesLoading,
+  casesError,
+  onRetryCases,
   activeCaseId,
   onSelectCase,
-  onCreateCase,
-  activeCase,
-  onDocumentUploaded,
-  pushToast,
 }: {
-  base: string;
   conversations: Conversation[];
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
   onNewChat: () => void;
-  cases: CaseInfo[];
+  cases: MyCase[];
+  casesLoading: boolean;
+  casesError: string | null;
+  onRetryCases: () => void;
   activeCaseId: string | null;
   onSelectCase: (id: string | null) => void;
-  onCreateCase: (id: string) => void;
-  activeCase: CaseInfo | null;
-  onDocumentUploaded: () => void;
-  pushToast: (t: { tone: "success" | "error"; title: string; description?: string }) => void;
 }) {
-  const [newCaseId, setNewCaseId] = useState("");
-  const [caseError, setCaseError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<CaseDocument | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [filter, setFilter] = useState("");
+  const [preview, setPreview] = useState<{ caseInfo: MyCase; doc: MyCaseDocument } | null>(null);
   const grouped = groupByRecency(conversations);
 
-  function submitCase() {
-    const id = newCaseId.trim();
-    if (!id) return;
-    if (!CASE_ID_PATTERN.test(id)) {
-      setCaseError("Use letters, numbers, dot, dash or underscore only.");
-      return;
-    }
-    setCaseError(null);
-    onCreateCase(id);
-    setNewCaseId("");
+  // The active case (e.g. from a reopened chat) is always shown open.
+  useEffect(() => {
+    if (activeCaseId) setExpanded((prev) => (prev.has(activeCaseId) ? prev : new Set(prev).add(activeCaseId)));
+  }, [activeCaseId]);
+
+  const visibleCases = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return cases;
+    return cases.filter(
+      (c) => c.case_number.toLowerCase().includes(q) || c.title.toLowerCase().includes(q),
+    );
+  }, [cases, filter]);
+
+  function toggle(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   return (
@@ -133,101 +170,149 @@ export function LegalRagSidebar({
       </div>
 
       <div>
-        <p className="mb-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--lr-text-faint)]">
-          Cases
-        </p>
-        <div className="mb-2 flex gap-1.5">
-          <input
-            value={newCaseId}
-            onChange={(e) => setNewCaseId(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submitCase()}
-            placeholder="e.g. case-2024-118"
-            className="min-w-0 flex-1 rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2.5 py-1.5 text-xs text-[var(--lr-text)] outline-none focus:border-[var(--lr-accent)]"
-          />
+        <div className="mb-1.5 flex items-center justify-between px-0.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--lr-text-faint)]">
+            My cases
+          </p>
           <button
-            onClick={submitCase}
-            disabled={!newCaseId.trim()}
-            className="flex shrink-0 items-center justify-center rounded-md bg-[var(--lr-brand)] px-2 text-[var(--lr-brand-contrast)] disabled:opacity-40"
+            onClick={onRetryCases}
+            disabled={casesLoading}
+            title="Refresh cases"
+            aria-label="Refresh cases"
+            className="rounded p-0.5 text-[var(--lr-text-faint)] hover:bg-[var(--lr-bg-subtle)] hover:text-[var(--lr-text-muted)] disabled:opacity-40"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <RotateCw className={`h-3 w-3 ${casesLoading ? "animate-spin" : ""}`} />
           </button>
         </div>
-        {caseError && <p className="mb-2 text-[11px] text-[var(--lr-danger)]">{caseError}</p>}
 
-        {cases.length === 0 ? (
-          <p className="px-0.5 text-xs leading-relaxed text-[var(--lr-text-faint)]">
-            No cases yet — create an authorized Family Court context to upload
-            petitions, orders, or evidence and get decision-support answers.
+        {cases.length > FILTER_THRESHOLD && (
+          <div className="mb-2 flex items-center gap-1.5 rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2 focus-within:border-[var(--lr-accent)]">
+            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--lr-text-faint)]" />
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter by case number or title"
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-xs text-[var(--lr-text)] outline-none"
+            />
+          </div>
+        )}
+
+        {casesLoading && cases.length === 0 ? (
+          <p className="flex items-center gap-2 px-0.5 text-xs text-[var(--lr-text-faint)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Loading your cases…
           </p>
+        ) : casesError && cases.length === 0 ? (
+          <div className="px-0.5 text-xs">
+            <p className="text-[var(--lr-danger)]">{casesError}</p>
+            <button
+              onClick={onRetryCases}
+              className="mt-1 text-[var(--lr-text-muted)] underline hover:text-[var(--lr-text)]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : cases.length === 0 ? (
+          <p className="px-0.5 text-xs leading-relaxed text-[var(--lr-text-faint)]">
+            No cases are linked to your account. Cases you're connected to in the
+            court system show up here, with the documents uploaded for them on
+            the Documents page.
+          </p>
+        ) : visibleCases.length === 0 ? (
+          <p className="px-0.5 text-xs text-[var(--lr-text-faint)]">No cases match “{filter}”.</p>
         ) : (
-          <div className="space-y-0.5">
-            {cases.map((c) => (
-              <button
-                key={c.case_id}
-                onClick={() => onSelectCase(c.case_id)}
-                className={`flex w-full items-center gap-2 rounded-md border border-l-[3px] border-transparent px-2.5 py-1.5 text-left text-[13px] ${
-                  activeCaseId === c.case_id
-                    ? "border-l-[var(--lr-accent)] bg-[var(--lr-brand-soft)] text-[var(--lr-brand)]"
-                    : "text-[var(--lr-text-muted)] hover:bg-[var(--lr-bg-subtle)]"
-                }`}
-              >
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${
-                    activeCaseId === c.case_id
-                      ? "bg-[var(--lr-brand)] text-[var(--lr-brand-contrast)]"
-                      : "bg-[var(--lr-bg-subtle)] text-[var(--lr-text-faint)]"
-                  }`}
-                >
-                  {initials(c.case_id)}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{c.case_id}</span>
-                <span className="shrink-0 text-[11px] text-[var(--lr-text-faint)]">
-                  {c.documents.length}
-                </span>
-              </button>
-            ))}
+          <div className="space-y-1">
+            {visibleCases.map((c) => {
+              const active = activeCaseId === c.case_id;
+              const open = expanded.has(c.case_id);
+              return (
+                <div key={c.case_id}>
+                  <div
+                    className={`flex items-stretch rounded-md border border-l-[3px] border-transparent ${
+                      active
+                        ? "border-l-[var(--lr-accent)] bg-[var(--lr-brand-soft)]"
+                        : "hover:bg-[var(--lr-bg-subtle)]"
+                    }`}
+                  >
+                    <button
+                      onClick={() => toggle(c.case_id)}
+                      aria-label={open ? `Hide documents of ${c.case_number}` : `Show documents of ${c.case_number}`}
+                      aria-expanded={open}
+                      className="flex shrink-0 items-center px-1 text-[var(--lr-text-faint)] hover:text-[var(--lr-text-muted)]"
+                    >
+                      <ChevronRight className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+                    </button>
+                    <button
+                      onClick={() => {
+                        onSelectCase(c.case_id);
+                        if (!open) toggle(c.case_id);
+                      }}
+                      title={`Ask about ${c.case_number}`}
+                      className="min-w-0 flex-1 py-1.5 pr-2 text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`min-w-0 flex-1 truncate text-[13px] font-medium ${
+                            active ? "text-[var(--lr-brand)]" : "text-[var(--lr-text)]"
+                          }`}
+                        >
+                          {c.case_number}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--lr-text-faint)]">
+                          {c.documents.length}
+                        </span>
+                      </div>
+                      <p className="truncate text-[11px] text-[var(--lr-text-muted)]">{c.title}</p>
+                      <p className="truncate text-[10.5px] text-[var(--lr-text-faint)]">
+                        {RELATION_LABEL[c.relation] ?? c.relation}
+                        {c.status ? ` · ${c.status}` : ""}
+                      </p>
+                    </button>
+                  </div>
+
+                  {open && (
+                    <div className="ml-4 mt-1 space-y-1 border-l border-[var(--lr-border)] pl-2">
+                      {c.documents.length === 0 ? (
+                        <p className="py-1 text-[11px] leading-relaxed text-[var(--lr-text-faint)]">
+                          No documents yet. Upload them on the Documents page with
+                          case number {c.case_number}.
+                        </p>
+                      ) : (
+                        c.documents.map((d) => (
+                          <button
+                            key={d.document_id}
+                            onClick={() => setPreview({ caseInfo: c, doc: d })}
+                            title="Click to preview"
+                            className="flex w-full items-start gap-1.5 rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2 py-1.5 text-left hover:border-[var(--lr-accent)] hover:bg-[var(--lr-bg-subtle)]"
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--lr-text-faint)]" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-[var(--lr-text)]">
+                                {d.title}
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="min-w-0 truncate text-[10.5px] text-[var(--lr-text-faint)]">
+                                  {d.doc_type} · v{d.version_no}
+                                </span>
+                                <IndexBadge doc={d} />
+                              </span>
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {activeCaseId && (
-        <div className="border-t border-[var(--lr-border)] pt-4">
-          <p className="mb-2 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--lr-text-faint)]">
-            <FolderClosed className="h-3.5 w-3.5" />
-            Documents in {activeCaseId}
-          </p>
-          <div className="space-y-1.5">
-            {activeCase?.documents.length ? (
-              activeCase.documents.map((d, i) => (
-                <button
-                  key={`${d.id}-${i}`}
-                  onClick={() => setPreview(d)}
-                  title="Click to preview"
-                  className="block w-full rounded-md border border-[var(--lr-border)] bg-[var(--lr-bg)] px-2.5 py-1.5 text-left hover:border-[var(--lr-accent)] hover:bg-[var(--lr-bg-subtle)]"
-                >
-                  <p className="truncate text-xs font-medium text-[var(--lr-text)]">{d.filename}</p>
-                  <p className="text-[10.5px] text-[var(--lr-text-faint)]">
-                    {d.doc_type} · {d.chunks_indexed} chunks
-                  </p>
-                </button>
-              ))
-            ) : (
-              <p className="text-xs text-[var(--lr-text-faint)]">No documents yet.</p>
-            )}
-          </div>
-          <UploadDropzone
-            base={base}
-            caseId={activeCaseId}
-            onUploaded={onDocumentUploaded}
-            pushToast={pushToast}
-          />
-        </div>
-      )}
-      {preview && activeCaseId && (
+      {preview && (
         <DocumentPreview
-          base={base}
-          caseId={activeCaseId}
-          doc={preview}
+          caseInfo={preview.caseInfo}
+          doc={preview.doc}
           onClose={() => setPreview(null)}
         />
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings } from "../lib/settings";
 import * as api from "../lib/api/legalrag";
 import {
@@ -42,38 +42,56 @@ export function LegalRagPage() {
     };
   }, [base]);
 
-  const [cases, setCases] = useState<api.CaseInfo[]>([]);
-  const [localCaseIds, setLocalCaseIds] = useState<string[]>([]);
+  // The user's Court-system cases (and each case's documents), as decided by
+  // the backend from their role — see backend/app/my_cases.py.
+  const [cases, setCases] = useState<api.MyCase[]>([]);
+  const [casesLoading, setCasesLoading] = useState(true);
+  const [casesError, setCasesError] = useState<string | null>(null);
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
-  const [activeCase, setActiveCase] = useState<api.CaseInfo | null>(null);
+  const casesRequest = useRef(0);
 
-  async function refreshCases() {
+  const refreshCases = useCallback(async () => {
+    const id = ++casesRequest.current;
+    setCasesLoading(true);
     try {
-      const server = await api.listCases(base);
-      const known = new Set(server.map((c) => c.case_id));
-      const extra = localCaseIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({ case_id: id, documents: [] as api.CaseDocument[] }));
-      setCases([...server, ...extra]);
-    } catch {
-      /* backend may not be ready yet — HealthPill already reflects this */
+      const mine = await api.listMyCases(base);
+      if (id !== casesRequest.current) return;
+      setCases(mine);
+      setCasesError(null);
+    } catch (e) {
+      if (id !== casesRequest.current) return;
+      setCasesError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (id === casesRequest.current) setCasesLoading(false);
     }
-  }
+  }, [base]);
+
   useEffect(() => {
     refreshCases();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, localCaseIds]);
+  }, [refreshCases]);
 
+  const activeCase = cases.find((c) => c.case_id === activeCaseId) ?? null;
+
+  // A reopened chat may point at a case the user is no longer connected to.
   useEffect(() => {
-    if (!activeCaseId) {
-      setActiveCase(null);
-      return;
-    }
-    api
-      .getCase(base, activeCaseId)
-      .then(setActiveCase)
-      .catch(() => setActiveCase({ case_id: activeCaseId, documents: [] }));
-  }, [activeCaseId, base]);
+    if (activeCaseId && !casesLoading && !casesError && !activeCase) setActiveCaseId(null);
+  }, [activeCaseId, activeCase, casesLoading, casesError]);
+
+  // Documents just uploaded in Court-system are indexed in the background:
+  // keep the list fresh until none are still in progress.
+  const indexing = cases.some((c) =>
+    c.documents.some((d) => d.index_status === "queued" || d.index_status === "indexing"),
+  );
+  useEffect(() => {
+    if (!indexing) return;
+    const timer = setInterval(refreshCases, 5000);
+    return () => clearInterval(timer);
+  }, [indexing, refreshCases]);
+
+  const caseLabelOf = useCallback(
+    (caseId: string) => cases.find((c) => c.case_id === caseId)?.case_number,
+    [cases],
+  );
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const convIdRef = useRef(uid());
@@ -165,28 +183,17 @@ export function LegalRagPage() {
       </div>
       <div className="relative flex min-h-0 flex-1">
         <LegalRagSidebar
-          base={base}
           conversations={conversations}
           activeConversationId={activeConversationId}
           onSelectConversation={handleSelectConversation}
           onDeleteConversation={handleDeleteConversation}
           onNewChat={handleNewChat}
           cases={cases}
+          casesLoading={casesLoading}
+          casesError={casesError}
+          onRetryCases={refreshCases}
           activeCaseId={activeCaseId}
           onSelectCase={setActiveCaseId}
-          onCreateCase={(id) => {
-            api
-              .createCase(base, id)
-              .then(() => refreshCases())
-              .catch(() => setLocalCaseIds((prev) => (prev.includes(id) ? prev : [...prev, id])));
-            setActiveCaseId(id);
-          }}
-          activeCase={activeCase}
-          onDocumentUploaded={() => {
-            refreshCases();
-            if (activeCaseId) api.getCase(base, activeCaseId).then(setActiveCase).catch(() => {});
-          }}
-          pushToast={pushToast}
         />
 
         <div className="flex min-w-0 flex-1 flex-col bg-[var(--lr-bg)]">
@@ -198,7 +205,7 @@ export function LegalRagPage() {
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
                 {messages.map((m) => (
-                  <MessageRow key={m.id} message={m} />
+                  <MessageRow key={m.id} message={m} caseLabelOf={caseLabelOf} />
                 ))}
                 <div ref={bottomRef} />
               </div>
@@ -210,7 +217,7 @@ export function LegalRagPage() {
             onChange={setInput}
             onSend={() => send(input)}
             disabled={sending}
-            caseId={activeCaseId}
+            caseLabel={activeCase?.case_number ?? null}
           />
         </div>
       </div>

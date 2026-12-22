@@ -1,4 +1,4 @@
-import { jsonInit, request, requestBlob } from "../http";
+import { jsonInit, request } from "../http";
 import type { Conversation } from "../legalragHistory";
 
 export type HealthStatus = "loading" | "ready" | "error";
@@ -30,30 +30,42 @@ export interface QueryResponse {
   elapsed_ms: number;
 }
 
-export interface CaseDocument {
-  id: string;
-  filename: string;
-  doc_type: string;
-  confidence: number;
-  chunks_indexed: number;
-  uploaded_at: string;
-}
+/** How far Legal RAG has got with indexing a document's latest version. */
+export type IndexStatus = "indexed" | "queued" | "indexing" | "failed" | "not_indexed";
 
-export interface CaseInfo {
-  case_id: string;
-  documents: CaseDocument[];
-}
-
-export interface UploadResponse {
-  filename: string;
-  case_id: string;
+/** A Court-system document filed against the case on the Documents page. */
+export interface MyCaseDocument {
   document_id: string;
+  title: string;
   doc_type: string;
-  confidence: number;
-  chunks_indexed: number;
-  used_ocr: boolean;
-  warnings: string[];
-  elapsed_s: number;
+  classification: string;
+  /** Latest version number — what the preview opens. */
+  version_no: number;
+  created_at: string;
+  last_updated: string | null;
+  index_status: IndexStatus;
+  index_error: string | null;
+}
+
+export type CaseRelation =
+  | "registrar"
+  | "jurisdiction"
+  | "assigned_judge"
+  | "filed"
+  | "advocate"
+  | "in_custody";
+
+/** A Court-system case the logged-in user is connected to. */
+export interface MyCase {
+  /** Court-system case id — also what /api/query takes as case_id. */
+  case_id: string;
+  case_number: string;
+  title: string;
+  case_type: string;
+  status: string;
+  filed_at: string;
+  relation: CaseRelation;
+  documents: MyCaseDocument[];
 }
 
 export function getHealth(base: string): Promise<Health> {
@@ -68,37 +80,9 @@ export function postQuery(
   return request(base, "/api/query", jsonInit({ query, case_id: caseId }));
 }
 
-export function uploadDocument(
-  base: string,
-  caseId: string,
-  file: File,
-): Promise<UploadResponse> {
-  const form = new FormData();
-  form.append("file", file);
-  return request(base, `/api/cases/${encodeURIComponent(caseId)}/upload`, {
-    method: "POST",
-    body: form,
-  });
-}
-
-export function listCases(base: string): Promise<CaseInfo[]> {
-  return request(base, "/api/cases");
-}
-
-export function getCase(base: string, caseId: string): Promise<CaseInfo> {
-  return request(base, `/api/cases/${encodeURIComponent(caseId)}`);
-}
-
-export function createCase(base: string, caseId: string): Promise<CaseInfo> {
-  return request(base, "/api/cases", jsonInit({ case_id: caseId }));
-}
-
-/** The stored original of a case document, for in-app preview. */
-export function fetchDocumentFile(base: string, caseId: string, docId: string): Promise<Blob> {
-  return requestBlob(
-    base,
-    `/api/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(docId)}/file`,
-  );
+/** The logged-in user's cases and their documents (from Court-system, via the backend). */
+export function listMyCases(base: string): Promise<MyCase[]> {
+  return request(base, "/api/my/cases");
 }
 
 export function listConversations(base: string): Promise<Conversation[]> {

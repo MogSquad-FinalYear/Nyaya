@@ -10,7 +10,14 @@ const THINKING_STEPS = [
   "Writing an answer with citations",
 ];
 
-export function MessageRow({ message }: { message: ChatMessage }) {
+export function MessageRow({
+  message,
+  caseLabelOf,
+}: {
+  message: ChatMessage;
+  /** Readable name (case number) for a case id, when the case is known. */
+  caseLabelOf?: (caseId: string) => string | undefined;
+}) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end gap-2.5">
@@ -36,7 +43,14 @@ export function MessageRow({ message }: { message: ChatMessage }) {
       </div>
     );
   }
-  return <AnswerCard id={message.id} answer={message.answer} />;
+  const caseId = message.answer.case_id;
+  return (
+    <AnswerCard
+      id={message.id}
+      answer={message.answer}
+      caseLabel={caseId ? caseLabelOf?.(caseId) : undefined}
+    />
+  );
 }
 
 function PendingRow() {
