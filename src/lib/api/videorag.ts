@@ -1,10 +1,20 @@
 import { getCurrentAccessToken, jsonInit, request } from "../http";
 
+/** /execute returns the court's VideoDocumentCreate fields (case_number, title, filename, doc_type),
+ * which VideoRAG has already POSTed to the court's /api/documents/videos, plus task fields for polling. */
 export interface ExecuteResponse {
+  case_number: string;
+  title: string;
+  filename: string;
+  doc_type: string;
   task_id: string;
+  video_id: string;
   status: string;
   message: string;
   case_id: string | null;
+  registration_status: "registered" | "failed" | "skipped";
+  registration_error: string | null;
+  video_document_id: string | null;
 }
 
 export interface TaskStatus {
@@ -28,7 +38,12 @@ export interface VideoInfo {
   thumbnail: string | null;
   captions_ready: boolean;
   case_id: string | null;
+  title?: string | null;
+  original_filename?: string | null;
 }
+
+/** Name to show for a video: the title given at upload, else the original file name. */
+export const videoLabel = (v: VideoInfo) => v.title || v.original_filename || v.filename;
 
 export interface SearchResult {
   video_id: string;
@@ -79,6 +94,29 @@ export interface ChatResponse {
   sources: SearchResult[];
   citations: CitationVerification[];
   contradictions: ContradictionResult[];
+  /** Saved conversation this turn belongs to; send it back to continue the chat. */
+  conversation_id?: string | null;
+}
+
+/** A saved VideoRAG chat. case_id groups it in the history list. */
+export interface Conversation {
+  id: string;
+  title: string;
+  video_id: string | null;
+  case_id: string | null;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface StoredMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  video_id: string;
+  case_id: string | null;
+  created_at: string;
+  payload: (Partial<Pick<ChatResponse, "clips" | "sources" | "citations" | "contradictions">> & { image_name?: string }) | null;
 }
 
 export interface HealthPayload {
@@ -149,10 +187,13 @@ export function uploadVideo(
   file: File,
   caseId: string | null,
   onProgress?: (fraction: number) => void,
+  meta: { title?: string; docType?: string } = {},
 ): Promise<ExecuteResponse> {
   const form = new FormData();
   form.append("file", file);
   if (caseId) form.append("case_id", caseId);
+  if (meta.title) form.append("title", meta.title);
+  if (meta.docType) form.append("doc_type", meta.docType);
 
   if (!onProgress) {
     return request(base, "/execute", { method: "POST", body: form });
@@ -200,11 +241,12 @@ export function sendChat(
   query: string,
   videoId: string | null,
   caseId: string | null,
+  conversationId: string | null = null,
 ): Promise<ChatResponse> {
   return request(
     base,
     "/chat",
-    jsonInit({ query, video_id: videoId, case_id: caseId }),
+    jsonInit({ query, video_id: videoId, case_id: caseId, conversation_id: conversationId }),
   );
 }
 
@@ -213,12 +255,32 @@ export function sendChatWithImage(
   query: string,
   image: File,
   videoId: string | null,
+  caseId: string | null = null,
+  conversationId: string | null = null,
 ): Promise<ChatResponse> {
   const form = new FormData();
   form.append("query", query);
   form.append("image", image);
   if (videoId) form.append("video_id", videoId);
+  if (caseId) form.append("case_id", caseId);
+  if (conversationId) form.append("conversation_id", conversationId);
   return request(base, "/chat/image", { method: "POST", body: form });
+}
+
+export function listConversations(base: string): Promise<{ conversations: Conversation[] }> {
+  return request(base, "/chat/conversations?limit=200");
+}
+
+export function getConversation(base: string, id: string): Promise<Conversation & { messages: StoredMessage[] }> {
+  return request(base, `/chat/conversations/${encodeURIComponent(id)}`);
+}
+
+export function renameConversation(base: string, id: string, title: string): Promise<Conversation> {
+  return request(base, `/chat/conversations/${encodeURIComponent(id)}`, jsonInit({ title }, { method: "PATCH" }));
+}
+
+export function deleteConversation(base: string, id: string): Promise<{ conversation_id: string; deleted_messages: number }> {
+  return request(base, `/chat/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function getSpeakerRoles(

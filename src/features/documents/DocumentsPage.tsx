@@ -5,7 +5,8 @@ import { useAsync } from "../../lib/useAsync";
 import { Link, useRouter } from "../../lib/router";
 import { usePrincipal } from "../../lib/court/principal";
 import { NEUTRAL_404 } from "../../lib/court/permissions";
-import { validateCourtFile } from "../../lib/court/files";
+import { isVideoFile, validateCourtFile, validateVideoCaseNumber, validateVideoFile } from "../../lib/court/files";
+import { uploadVideo } from "../../lib/api/videorag";
 import type { AttestationOut, Classification, DocText, DocumentDetail, IntegrityReport, VersionOut } from "../../lib/court/types";
 import { ApiErrorView, Btn, Chip, ConfirmDialog, Dialog, Drawer, EmptyBlock, Field, KV, Notice, Panel, PanelHead, SelectInput, Skeleton, Tag, TextArea, TextInput, useToast, type Tone } from "../../components/bru/ui";
 import { fmtDateTime, humanize, shortHash } from "../../lib/courtFormat";
@@ -305,16 +306,36 @@ function VersionDialog({ id, onClose, onDone }: { id: string; onClose: () => voi
 
 function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const api = useCourtApi(); const { settings } = useSettings(); const { principal } = usePrincipal(); const toast = useToast();
-  const [f, setF] = useState({ title: "", case_number: "", doc_type: "unclassified", classification: "restricted", note: "" });
+  const { navigate } = useRouter();
+  const [f, setF] = useState({ title: "", case_number: "", classification: "restricted", note: "" });
   const [file, setFile] = useState<File>(); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const video = !!file && isVideoFile(file);
+
+  // Videos go to VideoRAG /execute, which stores the file under its case number and registers it with the
+  // court through POST /api/documents/videos ({ case_number, title, filename, doc_type }).
+  const goVideo = async (file: File) => {
+    const caseNo = f.case_number.trim();
+    const bad = validateVideoFile(file) ?? validateVideoCaseNumber(caseNo); if (bad) return setErr(bad);
+    setBusy(true); setProgress(0);
+    try {
+      const res = await uploadVideo(settings.videorag, file, caseNo, setProgress, { title: f.title.trim(), docType: "video" });
+      if (res.registration_status === "registered") toast({ tone: "ok", title: "Video filed under " + res.case_number, text: "Indexing has started in Video evidence." });
+      else toast({ tone: "bad", title: "Video stored, not registered with the court", text: res.registration_error ?? undefined });
+      onClose();
+      navigate(`/video?case=${encodeURIComponent(res.case_number)}`);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); setProgress(null); }
+  };
+
   const go = async () => {
     if (!file) return setErr("Choose a file.");
     if (!f.title.trim()) return setErr("Title is required.");
+    if (video) return goVideo(file);
     const bad = validateCourtFile(file); if (bad) return setErr(bad);
     setBusy(true);
     try {
       const fd = new FormData(); fd.set("file", file); fd.set("title", f.title.trim()); fd.set("jurisdiction", principal.jurisdiction);
-      fd.set("doc_type", f.doc_type.trim() || "unclassified"); fd.set("classification", f.classification);
+      fd.set("classification", f.classification);
       if (f.case_number.trim()) fd.set("case_number", f.case_number.trim()); if (f.note.trim()) fd.set("note", f.note.trim());
       const { doc: d, ragNote } = await uploadWithRagDirect(settings.legalrag, file, () => api.uploadDocument(fd), (n) => findCaseByNumber(api, n)); if (ragNote) toast({ tone: "bad", title: "Legal RAG", text: ragNote }); screenInBackground(settings.cernpix, d.document_id, 1, file); toast({ tone: "ok", title: "Document stored", text: d.versions[0]?.extraction_status === "extracted" ? "Text extracted." : `Extraction ${d.versions[0]?.extraction_status}.` }); onDone(d.document_id);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -322,14 +343,21 @@ function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
   return (
     <Dialog title="Upload document" onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" busy={busy} onClick={go}>Upload</Btn></>}>
       <div className="space-y-3">
-        <Field label="File" hint="PDF, images, DOCX · max 50 MB (also checked by the server)">{(i) => <input id={i} type="file" onChange={(e) => { setFile(e.target.files?.[0]); setErr(""); }} />}</Field>
+        <Field label="File" hint="PDF, images, DOCX · max 50 MB, or a video (MP4, MOV, MKV, AVI, WebM, WMV) for Video evidence">{(i) => <input id={i} type="file" onChange={(e) => { setFile(e.target.files?.[0]); setErr(""); }} />}</Field>
         <Field label="Title">{(i) => <TextInput id={i} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}</Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Case number">{(i) => <TextInput id={i} value={f.case_number} onChange={(e) => setF({ ...f, case_number: e.target.value })} placeholder="FC 1/2026" />}</Field>
-          <Field label="Document type">{(i) => <TextInput id={i} value={f.doc_type} onChange={(e) => setF({ ...f, doc_type: e.target.value })} />}</Field>
-        </div>
-        <Field label="Classification" hint={`Stored in jurisdiction ${principal.jurisdiction}.`}>{(i) => <SelectInput id={i} value={f.classification} onChange={(e) => setF({ ...f, classification: e.target.value })}><option value="public">public</option><option value="restricted">restricted</option><option value="sealed">sealed</option></SelectInput>}</Field>
-        <Field label="Note" error={err}>{(i) => <TextInput id={i} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}</Field>
+        <Field label={video ? "Case number (required for videos)" : "Case number"}>{(i) => <TextInput id={i} value={f.case_number} onChange={(e) => setF({ ...f, case_number: e.target.value })} placeholder="FC 1/2026" />}</Field>
+        {video ? (
+          <>
+            <Notice tone="info">Videos are filed in <b>Video evidence</b> under their case number and registered with the court as restricted records in jurisdiction {principal.jurisdiction}.</Notice>
+            {progress !== null && <p className="text-xs text-ink-soft" aria-live="polite">Uploading… {Math.round(progress * 100)}%</p>}
+            {err && <p className="text-sm text-bad" role="alert">{err}</p>}
+          </>
+        ) : (
+          <>
+            <Field label="Classification" hint={`Stored in jurisdiction ${principal.jurisdiction}.`}>{(i) => <SelectInput id={i} value={f.classification} onChange={(e) => setF({ ...f, classification: e.target.value })}><option value="public">public</option><option value="restricted">restricted</option><option value="sealed">sealed</option></SelectInput>}</Field>
+            <Field label="Note" error={err}>{(i) => <TextInput id={i} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}</Field>
+          </>
+        )}
       </div>
     </Dialog>
   );
