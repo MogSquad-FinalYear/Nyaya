@@ -8,13 +8,14 @@ export function Composer({
   onChange,
   onSend,
   disabled,
-  caseId,
+  caseLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
   disabled: boolean;
-  caseId: string | null;
+  /** Case number of the selected case, or null for a general question. */
+  caseLabel: string | null;
 }) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const nearLimit = value.length > MAX_LENGTH * 0.9;
@@ -44,8 +45,8 @@ export function Composer({
             }
           }}
           placeholder={
-            caseId
-              ? `Ask about ${caseId}, or Indian law generally…`
+            caseLabel
+              ? `Ask about ${caseLabel}, or Indian law generally…`
               : "Ask a question about Indian law…"
           }
           className="min-h-[40px] max-h-40 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] text-[var(--lr-text)] outline-none placeholder:text-[var(--lr-text-faint)]"

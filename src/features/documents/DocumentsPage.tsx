@@ -16,6 +16,7 @@ import { useSettings } from "../../lib/settings";
 import type { DetectionResult } from "../../lib/api/cernpix";
 import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { useAuth } from "../../lib/auth";
+import { uploadWithRagDirect } from "../../lib/api/ragDirect";
 
 const CLS_TONE: Record<Classification, Tone> = { public: "ok", restricted: "warn", sealed: "bad" };
 
@@ -278,6 +279,12 @@ function AuditDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+/** Trial direct-to-RAG upload: the case a case number belongs to, among those the user can see. */
+async function findCaseByNumber(api: ReturnType<typeof useCourtApi>, caseNumber: string) {
+  const { cases } = await api.listCases(200);
+  return cases.find((c) => c.case_number === caseNumber);
+}
+
 function VersionDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
   const api = useCourtApi(); const toast = useToast(); const { settings } = useSettings();
   const [file, setFile] = useState<File>(); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -285,7 +292,7 @@ function VersionDialog({ id, onClose, onDone }: { id: string; onClose: () => voi
     if (!file) return setErr("Choose a file.");
     const bad = validateCourtFile(file); if (bad) return setErr(bad);
     setBusy(true);
-    try { const fd = new FormData(); fd.set("file", file); if (note) fd.set("note", note); const nv = await api.addVersion(id, fd); screenInBackground(settings.cernpix, id, Math.max(...nv.versions.map((x) => x.version_no)), file); toast({ tone: "ok", title: "New version stored" }); onDone(); }
+    try { const fd = new FormData(); fd.set("file", file); if (note) fd.set("note", note); const { doc: nv, ragNote } = await uploadWithRagDirect(settings.legalrag, file, () => api.addVersion(id, fd), (n) => findCaseByNumber(api, n)); screenInBackground(settings.cernpix, id, Math.max(...nv.versions.map((x) => x.version_no)), file); toast({ tone: "ok", title: "New version stored" }); if (ragNote) toast({ tone: "bad", title: "Legal RAG", text: ragNote }); onDone(); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
@@ -330,7 +337,7 @@ function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
       const fd = new FormData(); fd.set("file", file); fd.set("title", f.title.trim()); fd.set("jurisdiction", principal.jurisdiction);
       fd.set("classification", f.classification);
       if (f.case_number.trim()) fd.set("case_number", f.case_number.trim()); if (f.note.trim()) fd.set("note", f.note.trim());
-      const d = await api.uploadDocument(fd); screenInBackground(settings.cernpix, d.document_id, 1, file); toast({ tone: "ok", title: "Document stored", text: d.versions[0]?.extraction_status === "extracted" ? "Text extracted." : `Extraction ${d.versions[0]?.extraction_status}.` }); onDone(d.document_id);
+      const { doc: d, ragNote } = await uploadWithRagDirect(settings.legalrag, file, () => api.uploadDocument(fd), (n) => findCaseByNumber(api, n)); if (ragNote) toast({ tone: "bad", title: "Legal RAG", text: ragNote }); screenInBackground(settings.cernpix, d.document_id, 1, file); toast({ tone: "ok", title: "Document stored", text: d.versions[0]?.extraction_status === "extracted" ? "Text extracted." : `Extraction ${d.versions[0]?.extraction_status}.` }); onDone(d.document_id);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (

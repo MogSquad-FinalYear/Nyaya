@@ -6,7 +6,15 @@ import { AnswerText } from "./AnswerText";
 import { WarningsBanner } from "./WarningsBanner";
 import { CopyButton, LrBadge, validityTone } from "./ui";
 
-export function AnswerCard({ id, answer }: { id: string; answer: QueryResponse }) {
+export function AnswerCard({
+  id,
+  answer,
+  caseLabel,
+}: {
+  id: string;
+  answer: QueryResponse;
+  caseLabel?: string;
+}) {
   const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
   return (
     <div className="flex items-start gap-2.5">
@@ -15,7 +23,7 @@ export function AnswerCard({ id, answer }: { id: string; answer: QueryResponse }
       </div>
       <div className="animate-fade-in max-w-[88%] rounded-2xl rounded-tl-sm border border-[var(--lr-border)] bg-[var(--lr-bg-elevated)] p-4 shadow-sm sm:p-5">
         <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
-          {answer.case_id && <LrBadge tone="info">case: {answer.case_id}</LrBadge>}
+          {answer.case_id && <LrBadge tone="info">case: {caseLabel ?? answer.case_id}</LrBadge>}
           <span className="ml-auto flex items-center">
             <CopyButton text={answer.answer} />
           </span>
