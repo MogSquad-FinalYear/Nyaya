@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Film, FolderOpen, Search, SquarePen, UploadCloud, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Film, FolderOpen, Search, SquarePen, UploadCloud, X } from "lucide-react";
 import * as api from "../../lib/api/videorag";
 import { StatusBadge } from "./StatusBadge";
 
@@ -20,6 +20,8 @@ export function VideoRagSidebar({
   onOpenUpload,
   onOpenCasePanel,
   onDeleteVideo,
+  focusCaseId = null,
+  history,
 }: {
   base: string;
   videos: api.VideoInfo[];
@@ -30,8 +32,33 @@ export function VideoRagSidebar({
   onOpenUpload: () => void;
   onOpenCasePanel: (caseId: string) => void;
   onDeleteVideo: (videoId: string) => Promise<void>;
+  /** Case to expand and scroll to (e.g. after uploading from Documents). */
+  focusCaseId?: string | null;
+  /** Saved conversations panel, shown under the scope picker. */
+  history?: React.ReactNode;
 }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
+  // One group per case number, newest upload first inside each group; videos with no case go last.
+  const groups = useMemo(() => {
+    const by = new Map<string, api.VideoInfo[]>();
+    for (const v of videos) {
+      const key = v.case_id ?? "";
+      by.set(key, [...(by.get(key) ?? []), v]);
+    }
+    for (const list of by.values()) list.sort((a, b) => (b.uploaded_at ?? "").localeCompare(a.uploaded_at ?? ""));
+    return [...by.entries()].sort(([a], [b]) => (!a ? 1 : !b ? -1 : a.localeCompare(b, undefined, { numeric: true })));
+  }, [videos]);
+
+  useEffect(() => {
+    if (!focusCaseId) return;
+    setCollapsed((c) => { const n = new Set(c); n.delete(focusCaseId); return n; });
+    document.getElementById(`case-${focusCaseId}`)?.scrollIntoView({ block: "nearest" });
+  }, [focusCaseId, groups]);
+
+  const toggle = (key: string) =>
+    setCollapsed((c) => { const n = new Set(c); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
   async function handleDelete(e: React.MouseEvent, videoId: string) {
     e.stopPropagation();
@@ -83,6 +110,8 @@ export function VideoRagSidebar({
         </button>
       </div>
 
+      {history}
+
       <div>
         <p className="mb-1.5 flex items-center justify-between px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--lr-text-faint)]">
           Evidence library
@@ -100,70 +129,90 @@ export function VideoRagSidebar({
             on-screen text for search.
           </p>
         ) : (
-          <div className="space-y-0.5">
-            {videos.map((v) => {
-              const active = v.video_id === selectedVideoId;
+          <div className="space-y-2">
+            {groups.map(([caseKey, caseVideos]) => {
+              const open = !collapsed.has(caseKey);
+              const focused = !!caseKey && caseKey === focusCaseId;
               return (
-                <div
-                  key={v.video_id}
-                  id={`video-${v.video_id}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelectVideo(v.video_id, v.case_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") onSelectVideo(v.video_id, v.case_id);
-                  }}
-                  className={`group flex cursor-pointer items-start gap-2.5 rounded-md border border-l-[3px] border-transparent px-2 py-1.5 ${
-                    active
-                      ? "border-l-[var(--lr-accent)] bg-[var(--lr-brand-soft)]"
-                      : "hover:bg-[var(--lr-bg-subtle)]"
-                  }`}
-                >
-                  <div className="mt-0.5 flex h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-[var(--lr-bg-subtle)]">
-                    {v.thumbnail ? (
-                      <img src={`${base}${v.thumbnail}`} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <Film className="h-3.5 w-3.5 text-[var(--lr-text-faint)]" />
+                <section key={caseKey || "__none"} id={caseKey ? `case-${caseKey}` : undefined} aria-label={caseKey ? `Case ${caseKey}` : "No case number"}>
+                  <div className={`flex items-center gap-1 rounded-md px-1 py-1 ${focused ? "bg-[var(--lr-accent-soft)]" : ""}`}>
+                    <button
+                      onClick={() => toggle(caseKey)}
+                      aria-expanded={open}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] font-semibold text-[var(--lr-text)]"
+                    >
+                      {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--lr-accent)]" />
+                      <span className="truncate" title={caseKey || "No case number"}>{caseKey || "No case number"}</span>
+                      <span className="ml-auto shrink-0 font-medium text-[var(--lr-text-faint)]">{caseVideos.length}</span>
+                    </button>
+                    {caseKey && (
+                      <button
+                        onClick={() => onOpenCasePanel(caseKey)}
+                        title="Speakers, testimony and contradictions for this case"
+                        className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[var(--lr-accent)] hover:underline"
+                      >
+                        Open case
+                      </button>
                     )}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p
-                      title={v.filename}
-                      className={`truncate text-[13px] ${
-                        active ? "font-medium text-[var(--lr-brand)]" : "text-[var(--lr-text)]"
+                  {open && (
+                    <div className="ml-2 space-y-0.5 border-l border-[var(--lr-border)] pl-1.5">
+                      {caseVideos.map((v) => {
+                  const active = v.video_id === selectedVideoId;
+                  return (
+                    <div
+                      key={v.video_id}
+                      id={`video-${v.video_id}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onSelectVideo(v.video_id, v.case_id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") onSelectVideo(v.video_id, v.case_id);
+                      }}
+                      className={`group flex cursor-pointer items-start gap-2.5 rounded-md border border-l-[3px] border-transparent px-2 py-1.5 ${
+                        active
+                          ? "border-l-[var(--lr-accent)] bg-[var(--lr-brand-soft)]"
+                          : "hover:bg-[var(--lr-bg-subtle)]"
                       }`}
                     >
-                      {v.filename}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-[var(--lr-text-faint)]">
-                      {formatDuration(v.duration)}
-                      {v.resolution && ` · ${v.resolution}`}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      <StatusBadge status={v.status} />
-                      {v.case_id && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenCasePanel(v.case_id!);
-                          }}
-                          title="Open case"
-                          className="inline-flex items-center gap-1 rounded-md bg-[var(--lr-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--lr-accent)] hover:underline"
+                      <div className="mt-0.5 flex h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-[var(--lr-bg-subtle)]">
+                        {v.thumbnail ? (
+                          <img src={`${base}${v.thumbnail}`} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Film className="h-3.5 w-3.5 text-[var(--lr-text-faint)]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          title={v.original_filename ?? v.filename}
+                          className={`truncate text-[13px] ${
+                            active ? "font-medium text-[var(--lr-brand)]" : "text-[var(--lr-text)]"
+                          }`}
                         >
-                          <FolderOpen className="h-2.5 w-2.5" />
-                          {v.case_id}
-                        </button>
-                      )}
+                          {api.videoLabel(v)}
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] text-[var(--lr-text-faint)]">
+                          {formatDuration(v.duration)}
+                          {v.resolution && ` · ${v.resolution}`}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <StatusBadge status={v.status} />
+                        </div>
+                      </div>
+                      <button
+                        onClick={(e) => handleDelete(e, v.video_id)}
+                        title="Delete video"
+                        className="shrink-0 rounded p-1 text-[var(--lr-text-faint)] opacity-0 hover:bg-[var(--lr-danger-soft)] hover:text-[var(--lr-danger)] group-hover:opacity-100"
+                      >
+                        {deletingId === v.video_id ? "…" : <X className="h-3.5 w-3.5" />}
+                      </button>
                     </div>
-                  </div>
-                  <button
-                    onClick={(e) => handleDelete(e, v.video_id)}
-                    title="Delete video"
-                    className="shrink-0 rounded p-1 text-[var(--lr-text-faint)] opacity-0 hover:bg-[var(--lr-danger-soft)] hover:text-[var(--lr-danger)] group-hover:opacity-100"
-                  >
-                    {deletingId === v.video_id ? "…" : <X className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
+                  );
+                      })}
+                    </div>
+                  )}
+                </section>
               );
             })}
           </div>

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useSettings } from "../lib/settings";
+import { useRouter } from "../lib/router";
 import * as api from "../lib/api/videorag";
 import { VideoRagSidebar } from "../components/videorag/Sidebar";
 import { EmptyState } from "../components/videorag/EmptyState";
 import { Composer } from "../components/videorag/Composer";
 import { UploadModal } from "../components/videorag/UploadModal";
 import { CasePanel } from "../components/videorag/CasePanel";
+import { ConversationHistory } from "../components/videorag/ConversationHistory";
 import { VideoPlayerPanel } from "../components/videorag/VideoPlayerPanel";
 import { MessageBubble, type VrChatMessage } from "../components/videorag/MessageBubble";
 
@@ -16,6 +18,8 @@ function uid() {
 export function VideoRagPage() {
   const { settings } = useSettings();
   const base = settings.videorag;
+  const { search } = useRouter();
+  const focusCaseId = search.get("case");
 
   const [videos, setVideos] = useState<api.VideoInfo[]>([]);
   const [videosLoading, setVideosLoading] = useState(true);
@@ -38,7 +42,41 @@ export function VideoRagPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
 
+  // Arriving from a Documents upload (/video?case=...): scope to that case. A new upload has no metadata
+  // until VideoRAG starts processing it, so refresh a few times until it appears in the library.
+  useEffect(() => {
+    if (!focusCaseId) return;
+    setSelectedVideoId(null);
+    setSelectedCaseId(focusCaseId);
+    const timers = [3000, 8000, 15000].map((ms) => window.setTimeout(refreshVideos, ms));
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusCaseId, base]);
+
+  // ── Saved conversations (stored by VideoRAG, grouped by case in the sidebar) ──
+  const [conversations, setConversations] = useState<api.Conversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const activeConversation = conversations.find((c) => c.id === conversationId) ?? null;
+
+  async function refreshConversations() {
+    try {
+      setConversations((await api.listConversations(base)).conversations);
+    } catch {
+      /* history just stays as it was */
+    } finally {
+      setConversationsLoading(false);
+    }
+  }
+  useEffect(() => {
+    setConversationId(null);
+    refreshConversations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+
   function onSelectVideo(videoId: string | null, caseId: string | null) {
+    // A conversation belongs to one case: moving to a video in another case starts a new chat.
+    if (conversationId && videoId && (activeConversation?.case_id ?? null) !== (caseId ?? null)) handleNewChat();
     setSelectedVideoId(videoId);
     setSelectedCaseId(caseId);
   }
@@ -78,6 +116,54 @@ export function VideoRagPage() {
     setMessages([]);
     setInput("");
     clearImage();
+    setConversationId(null);
+  }
+
+  const [opening, setOpening] = useState<string | null>(null);
+  async function openConversation(c: api.Conversation) {
+    if (pending || c.id === conversationId) return;
+    setOpening(c.id);
+    try {
+      const full = await api.getConversation(base, c.id);
+      handleNewChat();
+      setConversationId(full.id);
+      setSelectedVideoId(full.video_id);
+      setSelectedCaseId(full.case_id ?? c.case_id);
+      setMessages(
+        full.messages.map((m): VrChatMessage =>
+          m.role === "user"
+            ? { id: `s${m.id}`, role: "user", text: m.content, imageUrl: null, imageName: m.payload?.image_name }
+            : {
+                id: `s${m.id}`,
+                role: "assistant",
+                response: {
+                  answer: m.content,
+                  clips: m.payload?.clips ?? [],
+                  sources: m.payload?.sources ?? [],
+                  citations: m.payload?.citations ?? [],
+                  contradictions: m.payload?.contradictions ?? [],
+                  conversation_id: full.id,
+                },
+              },
+        ),
+      );
+    } catch (e) {
+      window.alert(`Could not open the conversation: ${e instanceof Error ? e.message : e}`);
+      refreshConversations();
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function renameConversation(c: api.Conversation, title: string) {
+    await api.renameConversation(base, c.id, title);
+    await refreshConversations();
+  }
+
+  async function deleteConversation(c: api.Conversation) {
+    await api.deleteConversation(base, c.id);
+    if (c.id === conversationId) handleNewChat();
+    await refreshConversations();
   }
 
   async function send(text: string) {
@@ -104,8 +190,10 @@ export function VideoRagPage() {
     setPending(true);
     try {
       const response = attachedImage
-        ? await api.sendChatWithImage(base, prompt, attachedImage, selectedVideoId)
-        : await api.sendChat(base, query, selectedVideoId, selectedCaseId);
+        ? await api.sendChatWithImage(base, prompt, attachedImage, selectedVideoId, selectedCaseId, conversationId)
+        : await api.sendChat(base, query, selectedVideoId, selectedCaseId, conversationId);
+      if (response.conversation_id) setConversationId(response.conversation_id);
+      refreshConversations();
       setMessages((m) => [
         ...m.filter((x) => x.id !== "pending"),
         { id: uid(), role: "assistant", response },
@@ -140,7 +228,7 @@ export function VideoRagPage() {
   const placeholder = refImage
     ? "Describe what to look for (optional)…"
     : selectedVideo
-      ? `Ask about ${selectedVideo.filename}…`
+      ? `Ask about ${api.videoLabel(selectedVideo)}…`
       : "Ask about objects, speech, or moments across your videos…";
 
   return (
@@ -159,6 +247,18 @@ export function VideoRagPage() {
           onOpenUpload={() => setShowUpload(true)}
           onOpenCasePanel={(caseId) => setCasePanel({ caseId, tab: "speakers" })}
           onDeleteVideo={handleDeleteVideo}
+          focusCaseId={focusCaseId}
+          history={
+            <ConversationHistory
+              conversations={conversations}
+              loading={conversationsLoading || opening !== null}
+              activeId={conversationId}
+              focusCaseId={activeConversation?.case_id ?? selectedCaseId ?? focusCaseId}
+              onOpen={openConversation}
+              onRename={renameConversation}
+              onDelete={deleteConversation}
+            />
+          }
         />
 
         <div
